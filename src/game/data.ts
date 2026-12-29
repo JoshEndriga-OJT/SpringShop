@@ -1,0 +1,93 @@
+export const DAY_SECONDS = 180;
+export const MAX_BEDS = 12;
+export const START_BEDS = 4;
+export const START_COINS = 50;
+
+export interface Flower {
+  name: string;
+  seed: number;
+  grow: number;
+  sell: number;
+  unlock: number;
+  color: string;
+}
+
+const f = (name: string, seed: number, grow: number, sell: number, unlock: number, color: string): Flower =>
+  ({ name, seed, grow, sell, unlock, color });
+
+export const FLOWERS: readonly Flower[] = [
+  f('Mint Shoot', 10, 10, 25, 0, '#6ee7a8'),
+  f('Sun Daisy', 25, 25, 65, 120, '#ffe066'),
+  f('Blue Clover', 60, 45, 145, 380, '#6ab7ff'),
+  f('Red Poppy', 110, 75, 265, 850, '#ff5d6c'),
+  f('Moon Fern', 190, 120, 460, 1600, '#a9e5e0'),
+  f('Gold Marigold', 320, 160, 780, 3000, '#ffab2e'),
+  f('Amber Moss', 500, 210, 1220, 5200, '#d99a3d'),
+  f('Silver Lavender', 750, 260, 1850, 8500, '#c7b8ff'),
+  f('Night Orchid', 1100, 320, 2750, 13000, '#d46cf0'),
+  f('Glass Lotus', 1600, 400, 4050, 20000, '#bdf3ff'),
+];
+
+/** Price of beds 5..12, in order. */
+export const BED_PRICES = [100, 220, 450, 850, 1500, 2600, 4200, 6500];
+
+export type UpgradeId =
+  | 'soil' | 'clip' | 'mist' | 'bot'
+  | 'shelf' | 'awning' | 'ribbon'
+  | 'pots' | 'lantern' | 'gnome' | 'fountain';
+
+export interface Upgrade {
+  name: string;
+  info: string;
+  group: 'Gear' | 'Stall' | 'Decor';
+  prices: number[];
+}
+
+export const UPGRADES: Record<UpgradeId, Upgrade> = {
+  soil: { name: 'Rich Soil', info: '10% shorter grow time per level', group: 'Gear', prices: [200, 600, 1800, 4500] },
+  clip: { name: 'Quick-Clip', info: 'Plant, Water and Harvest All buttons', group: 'Gear', prices: [500] },
+  mist: { name: 'Auto-Mist', info: 'Waters new plants after 2 seconds', group: 'Gear', prices: [1200] },
+  bot: { name: 'Harvester Bot', info: 'Picks ripe flowers for you', group: 'Gear', prices: [5000] },
+  shelf: { name: 'Bigger Shelf', info: '+4 flowers on display per level', group: 'Stall', prices: [150, 700, 2500] },
+  awning: { name: 'Bright Awning', info: 'Customers arrive more often', group: 'Stall', prices: [300, 1400, 4000] },
+  ribbon: { name: 'Gift Ribbons', info: '+5% on stall sales per level', group: 'Stall', prices: [400, 2000] },
+  pots: { name: 'Clay Pots', info: '+5% on stall sales', group: 'Decor', prices: [250] },
+  lantern: { name: 'Lanterns', info: 'Customers arrive a bit more often', group: 'Decor', prices: [650] },
+  gnome: { name: 'Garden Gnome', info: 'Half as many weeds', group: 'Decor', prices: [900] },
+  fountain: { name: 'Fountain', info: '10% faster growth', group: 'Decor', prices: [3500] },
+};
+
+export const UPGRADE_IDS = Object.keys(UPGRADES) as UpgradeId[];
+export const GEAR_IDS = UPGRADE_IDS.filter((id) => UPGRADES[id].group === 'Gear');
+
+export type PriceLevel = 'low' | 'fair' | 'high';
+export const PRICES: Record<PriceLevel, { mult: number; chance: number; label: string }> = {
+  low: { mult: 1.1, chance: 0.95, label: 'Low' },
+  fair: { mult: 1.35, chance: 0.75, label: 'Fair' },
+  high: { mult: 1.7, chance: 0.45, label: 'High' },
+};
+
+export type Weather = 'clear' | 'sun' | 'rain';
+export const WEATHER: Record<Weather, { icon: string; name: string; info: string }> = {
+  clear: { icon: '⛅', name: 'Calm', info: 'A normal day.' },
+  sun: { icon: '☀️', name: 'Sunburst', info: 'Watered flowers grow 25% faster.' },
+  rain: { icon: '🌧️', name: 'Light Rain', info: 'Planted beds water themselves.' },
+};
+
+export interface Award {
+  id: string;
+  name: string;
+  goal: string;
+  reward: number;
+}
+
+export const AWARDS: readonly Award[] = [
+  { id: 'first', name: 'First Sale', goal: 'Sell a flower', reward: 20 },
+  { id: 'mint', name: 'Mint Condition', goal: 'Harvest 50 Mint Shoots', reward: 150 },
+  { id: 'orders', name: 'Reliable Florist', goal: 'Complete 10 special orders', reward: 300 },
+  { id: 'harvest', name: 'Green Thumb', goal: 'Harvest 250 flowers', reward: 600 },
+  { id: 'week', name: 'One Week Open', goal: 'Finish day 7', reward: 500 },
+  { id: 'beds', name: 'Full Garden', goal: 'Own all 12 beds', reward: 1000 },
+  { id: 'all', name: 'Botanist', goal: 'Unlock all 10 flowers', reward: 2000 },
+  { id: 'master', name: 'Master Gardener', goal: 'All flowers, beds and gear', reward: 5000 },
+];
