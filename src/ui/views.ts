@@ -18,7 +18,7 @@ export function crate(s: State): string {
   }).join('');
   return rows
     ? `<ul class="list">${rows}</ul>`
-    : '<p class="empty">Your basket is empty. Harvest flowers in the garden.</p>';
+    : '<p class="empty">Your inventory is empty. Harvest flowers in the garden.</p>';
 }
 
 export function shelf(s: State): string {
@@ -41,18 +41,54 @@ export function stall(s: State): string {
   return `<h2>Your stall</h2>
     <p>On display: <b>${R.total(s.stall)}/${R.stallSize(s)}</b></p><div id="shelf">${shelf(s)}</div>
     <div class="row"><span>Price</span>${priceBar(s)}</div>
-    <h3>Basket ${R.total(s.crate)}/${R.basketSize(s)}</h3>${crate(s)}
+    <h3>Inventory ${R.total(s.crate)}/${R.basketSize(s)}</h3>${crate(s)}
     ${button('stockAll', 'Fill the stall', '', false, 'wide')}`;
 }
 
-export function order(s: State, id: number): string {
+export function inventory(s: State): string {
+  const rows = FLOWERS.map((f, i) => {
+    const carried = R.count(s.crate[i]);
+    const shown = R.count(s.stall[i]);
+    if (!carried && !shown) return '';
+    const wilting = s.crate[i][1] + s.stall[i][1];
+    return `<tr><th scope="row">${flowerIcon(i)}<span>${f.name}</span></th><td>${carried}</td><td>${shown}</td>
+      <td class="${wilting ? 'warn' : ''}">${wilting}</td><td>${coin(f.sell)}</td></tr>`;
+  }).join('');
+  const table = rows
+    ? `<table><thead><tr><th scope="col">Flower</th><th scope="col">Carried</th><th scope="col">Stall</th><th scope="col">Wilts tonight</th><th scope="col">Value</th></tr></thead><tbody>${rows}</tbody></table>`
+    : '<p class="empty">Nothing here yet. Harvest flowers in the garden.</p>';
+  return `<h2>Inventory</h2><p>Carrying <b>${R.total(s.crate)}/${R.basketSize(s)}</b> · Stall <b>${R.total(s.stall)}/${R.stallSize(s)}</b></p>${table}`;
+}
+
+export function menu(muted: boolean): string {
+  return `<h2>Menu</h2>${button('guide', '📖 Field guide and awards', '', false, 'wide')}
+    ${button('mute', muted ? '🔇 Sound off' : '🔊 Sound on', '', false, 'ghost wide')}
+    ${button('menu', 'Main menu', '', false, 'ghost wide')}`;
+}
+
+export function orderList(s: State): string {
+  if (!s.orders.length) return '';
+  const rows = s.orders.map((o) => {
+    const items = o.items.map((i) => {
+      const have = R.count(s.crate[i.flower]);
+      return `<span class="${have >= i.qty ? 'ok' : ''}">${flowerIcon(i.flower)}${Math.min(have, i.qty)}/${i.qty}</span>`;
+    }).join('');
+    return `<button class="ticket ${R.canFill(s, o) ? 'ready' : ''}" data-act="showOrder" data-arg="${o.id}">${items}<b class="coin">${COIN}${R.orderPayout(s, o)}</b></button>`;
+  }).join('');
+  const streak = s.streak ? ` · ×${R.streakMultiplier(s.streak).toFixed(1)} ${Math.ceil(s.streakLeft)}s` : '';
+  return `<small>Orders${streak}</small>${rows}`;
+}
+
+export function order(s: State, id: number, remote: boolean): string {
   const o = s.orders.find((x) => x.id === id);
   if (!o) return '<p>This customer has left.</p>';
   const items = o.items.map((i) =>
     `<li>${flowerIcon(i.flower)}<span>${FLOWERS[i.flower].name}</span><b class="${R.count(s.crate[i.flower]) >= i.qty ? 'ok' : 'warn'}">${R.count(s.crate[i.flower])}/${i.qty}</b></li>`).join('');
   const streak = s.streak ? `<p>×${R.streakMultiplier(s.streak).toFixed(1)} streak · ${Math.ceil(s.streakLeft)}s left</p>` : '';
   return `<h2>Special order</h2><ul class="list">${items}</ul>${streak}
-    ${button('fill', `Deliver ${COIN}${R.orderPayout(s, o)}`, o.id, !R.canFill(s, o), 'wide')}
+    ${remote
+      ? `<p>Pays ${coin(R.orderPayout(s, o))}. Walk to the customer to deliver.</p>`
+      : button('fill', `Deliver ${COIN}${R.orderPayout(s, o)}`, o.id, !R.canFill(s, o), 'wide')}
     ${button('skip', s.skipIn > 0 ? `Skip in ${Math.ceil(s.skipIn)}s` : 'Skip this order', o.id, s.skipIn > 0, 'ghost wide')}`;
 }
 
@@ -62,7 +98,7 @@ export function upgrades(s: State): string {
       price === null ? '<em>Owned</em>' : button(act, `${COIN}${price.toLocaleString('en-US')}`, arg, s.coins < price)
     }</li>`;
   const next = FLOWERS[s.unlocked];
-  const growth = card('New bed', `${s.beds.length}/12 beds`, R.nextBedPrice(s), 'buyBed', '')
+  const growth = card('New plot', `${s.beds.length}/12 plots`, R.nextBedPrice(s), 'buyBed', '')
     + (next ? card(next.name, `Sells for ${COIN}${next.sell}`, next.unlock, 'buyFlower', '') : '');
   const group = (title: string) =>
     `<h3>${title}</h3><ul class="list">${UPGRADE_IDS.filter((id) => UPGRADES[id].group === title).map((id) => {
@@ -86,7 +122,7 @@ export function morning(s: State): string {
   const w = WEATHER[s.weather];
   return `<h2>Day ${s.day}</h2><p class="big">${w.icon} ${w.name}</p><p>${w.info}</p>
     <p class="popular">${flowerIcon(s.popular)} <b>${FLOWERS[s.popular].name}</b> is popular today: it sells for 25% more.</p>
-    ${button('open', 'Open the shop', '', false, 'wide')}${button('upgrades', 'Upgrades', '', false, 'ghost wide')}${button('menu', 'Main menu', '', false, 'ghost wide')}`;
+    <div class="footer">${button('open', 'Open the shop', '', false, 'wide')}${button('upgrades', 'Upgrades', '', false, 'ghost wide')}${button('menu', 'Main menu', '', false, 'ghost wide')}</div>`;
 }
 
 export function evening(s: State): string {
@@ -96,7 +132,7 @@ export function evening(s: State): string {
     ${row('Stall sales', coin(r.sales))}${row('Special orders', coin(r.orders))}${row('Quick sales', coin(r.quick))}
     ${row('Flowers sold / picked', `<b>${r.sold} / ${r.picked}</b>`)}${row('Wilted', `<b>${r.wilted}</b>`)}
     ${row('Stall fee', `<b class="warn">−${r.fee}</b>`)}${row('Coins now', coin(s.coins))}</ul>
-    ${button('sleep', 'Sleep until tomorrow', '', false, 'wide')}${button('upgrades', 'Upgrades', '', false, 'ghost wide')}${button('menu', 'Main menu', '', false, 'ghost wide')}`;
+    <div class="footer">${button('sleep', 'Sleep until tomorrow', '', false, 'wide')}${button('upgrades', 'Upgrades', '', false, 'ghost wide')}${button('menu', 'Main menu', '', false, 'ghost wide')}</div>`;
 }
 
 export function hint(s: State): string {

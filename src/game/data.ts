@@ -49,7 +49,7 @@ export const UPGRADES: Record<UpgradeId, Upgrade> = {
   mist: { name: 'Auto-Mist', info: 'Waters new plants after 2 seconds', group: 'Gear', prices: [1200] },
   bot: { name: 'Harvester Bot', info: 'A helper that walks over and picks ripe flowers', group: 'Gear', prices: [5000] },
   boots: { name: 'Trail Boots', info: 'Walk 15% faster per level', group: 'Gear', prices: [250, 1200] },
-  basket: { name: 'Bigger Basket', info: 'Carry 8 more flowers per level', group: 'Gear', prices: [150, 600, 2000] },
+  basket: { name: 'Bigger Inventory', info: 'Carry 8 more flowers per level', group: 'Gear', prices: [150, 600, 2000] },
   shelf: { name: 'Bigger Shelf', info: '+4 flowers on display per level', group: 'Stall', prices: [150, 700, 2500] },
   awning: { name: 'Bright Awning', info: 'Customers arrive more often', group: 'Stall', prices: [300, 1400, 4000] },
   ribbon: { name: 'Gift Ribbons', info: '+5% on stall sales per level', group: 'Stall', prices: [400, 2000] },

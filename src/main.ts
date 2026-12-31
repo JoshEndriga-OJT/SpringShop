@@ -17,7 +17,9 @@ const canvas = $<HTMLCanvasElement>('world');
 const ctx = canvas.getContext('2d')!;
 const rng = Math.random;
 
-type Panel = { kind: 'upgrades' } | { kind: 'guide' } | { kind: 'stall' } | { kind: 'order'; id: number };
+type Panel =
+  | { kind: 'upgrades' | 'guide' | 'stall' | 'bag' | 'menu' }
+  | { kind: 'order'; id: number; remote: boolean };
 
 let state: State | null = null;
 let selected = 0;
@@ -33,7 +35,7 @@ const scene: Scene = {
   moving: false,
   time: 0,
   target: null,
-  helper: { x: 24, y: 70, bed: null },
+  helper: { ...W.HELPER_HOME, bed: null },
   walkers: [],
   slots: new Map(),
 };
@@ -43,7 +45,7 @@ function resetScene(): void {
   scene.facing = 'down';
   scene.walkers = [];
   scene.slots.clear();
-  scene.helper = { x: 24, y: 70, bed: null };
+  scene.helper = { ...W.HELPER_HOME, bed: null };
   busy = 0;
 }
 
@@ -113,7 +115,6 @@ function render(): void {
   $('menu').hidden = !inMenu;
   $('game').hidden = inMenu;
   $('continue').hidden = !state;
-  html($('mute'), isMuted() ? '🔇' : '🔊');
   const s = state;
   if (!s || inMenu) {
     if (dayDialog.open) dayDialog.close();
@@ -125,10 +126,8 @@ function render(): void {
   html($('status'), `Day ${s.day} <span title="${w.name}">${w.icon}</span>`);
   ($('clock').firstElementChild as HTMLElement).style.width = `${(s.timeLeft / DAY_SECONDS) * 100}%`;
   html($('hint'), V.hint(s));
-  html($('basket'), `Basket ${R.total(s.crate)}/${R.basketSize(s)}`);
-  const ready = s.orders.filter((o) => R.canFill(s, o)).length;
-  html($('waiting'), s.orders.length ? `Orders ${s.orders.length}${ready ? ` · <b class="ok">${ready} ready</b>` : ''}` : '');
-  html($('streak'), s.streak ? `×${R.streakMultiplier(s.streak).toFixed(1)} · ${Math.ceil(s.streakLeft)}s` : '');
+  html($('orderlist'), V.orderList(s));
+  html($('bag'), `🎒<small>${R.total(s.crate)}/${R.basketSize(s)}</small>`);
 
   const cost = R.seedCost(s, selected);
   html($('seed'), `${flowerIcon(selected)}<span>${FLOWERS[selected].name}<br>${cost ? V.coin(cost) : 'Free'}</span>`);
@@ -145,17 +144,21 @@ function render(): void {
   }
   if (panel.open && openKind) {
     const k = openKind;
-    html($('panel-body'),
-      k.kind === 'upgrades' ? `<h2>Upgrades</h2>${V.upgrades(s)}`
-      : k.kind === 'guide' ? V.guide(s)
-      : k.kind === 'stall' ? V.stall(s)
-      : V.order(s, k.id));
+    const views = {
+      upgrades: () => `<h2>Upgrades</h2>${V.upgrades(s)}`,
+      guide: () => V.guide(s),
+      stall: () => V.stall(s),
+      bag: () => V.inventory(s),
+      menu: () => V.menu(isMuted()),
+    };
+    html($('panel-body'), k.kind === 'order' ? V.order(s, k.id, k.remote) : views[k.kind]());
   }
 }
 
 function openPanel(next: Panel): void {
   openKind = next;
   cache.delete('panel-body');
+  $('panel-body').scrollTop = 0;
   input.reset();
   if (dayDialog.open) dayDialog.close();
   if (!panel.open) panel.showModal();
@@ -197,10 +200,8 @@ function interact(): void {
   if (t.kind === 'stall') return openPanel({ kind: 'stall' });
   if (t.kind === 'order') {
     const order = s.orders.find((o) => o.id === t.id);
-    if (!order || !R.canFill(s, order)) return openPanel({ kind: 'order', id: t.id });
+    if (!order || !R.canFill(s, order)) return openPanel({ kind: 'order', id: t.id, remote: false });
     done(R.fillOrder(s, t.id), 'coin');
-  } else if (t.kind === 'plot') {
-    done(R.buyBed(s), 'unlock', POOR);
   } else {
     if (!s.beds[t.index]) done(R.plant(s, t.index, selected), 'plant', POOR);
     else {
@@ -231,8 +232,11 @@ function focusMove(step: number): void {
 }
 
 function command(c: Command): void {
-  if (playing()) {
+  if (inMenu && c === 'bag') return;
+  if (c === 'bag' && panel.open && openKind?.kind === 'bag') panel.close();
+  else if (playing()) {
     if (c === 'interact') interact();
+    else if (c === 'bag') openPanel({ kind: 'bag' });
     else if (c === 'prevSeed') cycleSeed(-1);
     else if (c === 'nextSeed') cycleSeed(1);
   } else if (c === 'up') focusMove(-1);
@@ -277,7 +281,10 @@ document.addEventListener('click', (event) => {
     save();
   } else if (act === 'continue') inMenu = false;
   else if (act === 'menu') { panel.close(); inMenu = true; input.reset(); save(); }
-  else if (act === 'mute') { toggleMute(); play('tap'); el.blur(); }
+  else if (act === 'mute') { toggleMute(); play('tap'); }
+  else if (act === 'burger') return openPanel({ kind: 'menu' });
+  else if (act === 'bag') return openPanel({ kind: 'bag' });
+  else if (act === 'showOrder') return openPanel({ kind: 'order', id: Number(arg), remote: true });
   else if (act === 'guide' || act === 'upgrades') return openPanel({ kind: act as 'guide' | 'upgrades' });
   else if (act === 'close') panel.close();
   else if (act === 'export') exportSave();
@@ -335,7 +342,7 @@ $<HTMLInputElement>('import').addEventListener('change', async (event) => {
 function draw(s: State): void {
   const { clientWidth: cw, clientHeight: ch } = canvas;
   if (!cw || !ch) return;
-  const scale = Math.max(2, Math.min(Math.floor(cw / 176), Math.floor(ch / 200)));
+  const scale = Math.max(3, Math.min(Math.floor(cw / 120), Math.floor(ch / 160)));
   const vw = Math.ceil(cw / scale);
   const vh = Math.ceil(ch / scale);
   if (canvas.width !== vw || canvas.height !== vh) {
@@ -347,7 +354,7 @@ function draw(s: State): void {
     view >= size + extra ? (size + extra - view) / 2 : Math.min(size + extra - view, Math.max(0, at - view / 2));
   // Extra room below lets the stall and road scroll above the on-screen controls.
   const camX = Math.round(follow(scene.player.x, vw, W.WORLD.w, 0));
-  const camY = Math.round(follow(scene.player.y, vh, W.WORLD.h, Math.ceil(120 / scale)));
+  const camY = Math.round(follow(scene.player.y, vh, W.WORLD.h, Math.ceil(170 / scale)));
   ctx.setTransform(1, 0, 0, 1, -camX, -camY);
   const spot = scene.target && W.spots(s, scene.slots).find((x) => JSON.stringify(x.target) === JSON.stringify(scene.target));
   drawScene(ctx, s, scene, spot ? spot.rect : null);

@@ -3,6 +3,7 @@ import * as R from '../src/game/rules';
 import { parseSave } from '../src/game/save';
 import { newGame, type State } from '../src/game/state';
 import * as W from '../src/game/world';
+import { skyTint } from '../src/ui/scene';
 
 const never = () => 0.999;
 const open = (): State => {
@@ -96,9 +97,23 @@ describe('saves', () => {
 describe('world', () => {
   it('stops the player at solid things and lets them slide', () => {
     const s = open();
+    const stall = W.STALL;
+    const p = W.move({ x: stall.x + 12, y: stall.y - 1 }, 3, 6, W.solids(s));
+    expect(p).toEqual({ x: stall.x + 15, y: stall.y - 1 });
+  });
+
+  it('lets the player walk over plots and offers no locked plot', () => {
+    const s = open();
     const bed = W.BEDS[0];
-    const p = W.move({ x: bed.x + 12, y: bed.y - 1 }, 3, 6, W.solids(s));
-    expect(p).toEqual({ x: bed.x + 15, y: bed.y - 1 });
+    const p = W.move({ x: bed.x + 12, y: bed.y - 1 }, 0, 6, W.solids(s));
+    expect(p.y).toBe(bed.y + 5);
+    expect(W.spots(s, new Map()).filter((x) => x.target.kind === 'bed')).toHaveLength(4);
+  });
+
+  it('darkens only after midday', () => {
+    expect(skyTint(0.3)[3]).toBe(0);
+    expect(skyTint(0.75)[3]).toBeCloseTo(0.24);
+    expect(skyTint(1)[3]).toBeCloseTo(0.5);
   });
 
   it('targets the nearest thing and names the action', () => {
@@ -107,7 +122,7 @@ describe('world', () => {
     const t = W.nearest({ x: bed.x + 12, y: bed.y - 2 }, { x: 0, y: 1 }, W.spots(s, new Map()));
     expect(t).toEqual({ kind: 'bed', index: 0 });
     expect(W.prompt(s, t!, 0).label).toBe('Plant Shoot');
-    expect(W.nearest({ x: 104, y: 70 }, { x: 0, y: 1 }, W.spots(s, new Map()))).toBeNull();
+    expect(W.nearest({ x: 200, y: 70 }, { x: 0, y: 1 }, W.spots(s, new Map()))).toBeNull();
   });
 
   it('limits harvests to the basket size', () => {
@@ -116,7 +131,7 @@ describe('world', () => {
     s.beds[0]!.progress = 1;
     s.crate[0] = [R.basketSize(s), 0];
     expect(R.tend(s, 0)).toBeNull();
-    expect(W.prompt(s, { kind: 'bed', index: 0 }, 0).label).toBe('Basket full');
+    expect(W.prompt(s, { kind: 'bed', index: 0 }, 0).label).toBe('Inventory full');
   });
 
   it('sends the helper to a ripe flower', () => {

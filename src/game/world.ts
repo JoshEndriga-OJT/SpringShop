@@ -5,18 +5,24 @@ import type { State } from './state';
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Point { x: number; y: number }
 
-export const WORLD = { w: 208, h: 320 };
-export const SPAWN: Point = { x: 104, y: 80 };
-export const SHED: Rect = { x: 12, y: 22, w: 48, h: 34 };
-export const STALL: Rect = { x: 68, y: 244, w: 72, h: 18 };
-export const FOUNTAIN: Rect = { x: 172, y: 40, w: 22, h: 14 };
-export const SPOTS: Point[] = [{ x: 36, y: 264 }, { x: 172, y: 264 }];
+export const WORLD = { w: 400, h: 320 };
+export const SPAWN: Point = { x: 200, y: 80 };
+export const SHED: Rect = { x: 108, y: 22, w: 48, h: 34 };
+export const STALL: Rect = { x: 164, y: 244, w: 72, h: 18 };
+export const FOUNTAIN: Rect = { x: 268, y: 40, w: 22, h: 14 };
+export const SPOTS: Point[] = [{ x: 132, y: 264 }, { x: 268, y: 264 }];
 export const BEDS: Rect[] = Array.from({ length: MAX_BEDS }, (_, i) => ({
-  x: 44 + (i % 3) * 48,
+  x: 140 + (i % 3) * 48,
   y: 92 + Math.floor(i / 3) * 36,
   w: 24,
   h: 16,
 }));
+
+export const HELPER_HOME: Point = { x: 120, y: 70 };
+export const POND: Rect = { x: 316, y: 150, w: 56, h: 40 };
+/** Trunk rectangles; the leaves are drawn above them. */
+export const TREES: Rect[] = [[30, 52], [72, 112], [24, 170], [62, 232], [318, 56], [366, 100], [330, 236], [376, 204]]
+  .map(([x, y]) => ({ x, y, w: 8, h: 8 }));
 
 const REACH = 13;
 
@@ -24,7 +30,7 @@ const REACH = 13;
 const hits = (p: Point, r: Rect): boolean => p.x + 4 > r.x && p.x - 4 < r.x + r.w && p.y > r.y && p.y - 5 < r.y + r.h;
 
 export function solids(s: State): Rect[] {
-  return [SHED, STALL, ...BEDS, ...(s.upgrades.fountain ? [FOUNTAIN] : [])];
+  return [SHED, STALL, POND, ...TREES, ...(s.upgrades.fountain ? [FOUNTAIN] : [])];
 }
 
 /** Moves one axis at a time so the player slides along walls. */
@@ -40,7 +46,6 @@ export function move(from: Point, dx: number, dy: number, walls: Rect[]): Point 
 
 export type Target =
   | { kind: 'bed'; index: number }
-  | { kind: 'plot'; index: number }
   | { kind: 'stall' }
   | { kind: 'shed' }
   | { kind: 'order'; id: number };
@@ -50,7 +55,6 @@ export interface Spot { target: Target; rect: Rect }
 /** `slots` maps a waiting order's id to the place its customer stands. */
 export function spots(s: State, slots: Map<number, number>): Spot[] {
   const list: Spot[] = s.beds.map((_, i) => ({ target: { kind: 'bed', index: i }, rect: BEDS[i] }));
-  if (s.beds.length < MAX_BEDS) list.push({ target: { kind: 'plot', index: s.beds.length }, rect: BEDS[s.beds.length] });
   list.push({ target: { kind: 'stall' }, rect: STALL }, { target: { kind: 'shed' }, rect: SHED });
   for (const o of s.orders) {
     const at = SPOTS[slots.get(o.id) ?? 0];
@@ -92,17 +96,13 @@ export function prompt(s: State, t: Target, seed: number): Prompt {
     const order = s.orders.find((o) => o.id === t.id);
     return p(order && R.canFill(s, order) ? 'Deliver' : 'See order');
   }
-  if (t.kind === 'plot') {
-    const price = R.nextBedPrice(s) ?? 0;
-    return p(`Buy plot ${price}`, s.coins >= price);
-  }
   const plant = s.beds[t.index];
   if (!plant) {
     const cost = R.seedCost(s, seed);
     return p(`Plant ${FLOWERS[seed].name.split(' ').pop()}`, s.coins >= cost);
   }
   if (plant.weed) return p('Pull weeds');
-  if (plant.progress >= 1) return R.basketFull(s) ? p('Basket full', false) : p('Harvest');
+  if (plant.progress >= 1) return R.basketFull(s) ? p('Inventory full', false) : p('Harvest');
   if (!plant.watered) return p('Water');
   return p(`Growing ${Math.floor(plant.progress * 100)}%`, false);
 }
@@ -121,7 +121,7 @@ export function moveHelper(s: State, helper: Helper, dt: number): number | null 
     const open = s.beds.map((_, i) => i).filter(ripe);
     helper.bed = open.length && !R.basketFull(s) ? open.reduce((a, b) => (far(a) <= far(b) ? a : b)) : null;
   }
-  const goal = helper.bed === null ? { x: 24, y: 70 } : at(helper.bed);
+  const goal = helper.bed === null ? HELPER_HOME : at(helper.bed);
   const distance = Math.hypot(goal.x - helper.x, goal.y - helper.y);
   const step = 36 * dt;
   if (distance > step) {

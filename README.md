@@ -17,6 +17,8 @@ Walk your gardener around the plots, stall and shed, and press **Interact** when
 | Keyboard | WASD / arrows | E / Space | Q / R |
 | Gamepad | Left stick / D-pad | A | Bumpers |
 
+Open your inventory with the bottom button, I or Y. Active orders are listed at the top left, and the light fades from day to dusk.
+
 Flowers wilt after two days. The day pauses when the tab is hidden or a panel is open.
 
 ## Develop

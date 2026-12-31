@@ -1,12 +1,12 @@
 import type { Point } from '../game/world';
 
-export type Command = 'interact' | 'prevSeed' | 'nextSeed' | 'back' | 'up' | 'down';
+export type Command = 'interact' | 'bag' | 'prevSeed' | 'nextSeed' | 'back' | 'up' | 'down';
 
 const KEYS: Record<string, Point> = {
   KeyW: { x: 0, y: -1 }, ArrowUp: { x: 0, y: -1 }, KeyS: { x: 0, y: 1 }, ArrowDown: { x: 0, y: 1 },
   KeyA: { x: -1, y: 0 }, ArrowLeft: { x: -1, y: 0 }, KeyD: { x: 1, y: 0 }, ArrowRight: { x: 1, y: 0 },
 };
-const PAD: Record<number, Command> = { 0: 'interact', 1: 'back', 4: 'prevSeed', 5: 'nextSeed', 12: 'up', 13: 'down' };
+const PAD: Record<number, Command> = { 0: 'interact', 1: 'back', 3: 'bag', 4: 'prevSeed', 5: 'nextSeed', 12: 'up', 13: 'down' };
 
 /** Merges keyboard, on-screen joystick and gamepad into one direction. */
 export function createInput(stick: HTMLElement, knob: HTMLElement, run: (c: Command) => void, playing: () => boolean) {
@@ -50,6 +50,11 @@ export function createInput(stick: HTMLElement, knob: HTMLElement, run: (c: Comm
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) stick.addEventListener(type, release);
 
   window.addEventListener('keydown', (e) => {
+    // The inventory key also has to work while the inventory popup is open.
+    if (e.code === 'KeyI' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!e.repeat) run('bag');
+      return;
+    }
     // Menus and dialogs keep the browser's normal keyboard behaviour.
     if (!playing() || e.ctrlKey || e.metaKey || e.altKey) return;
     if (KEYS[e.code]) held.add(e.code);
