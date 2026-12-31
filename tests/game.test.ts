@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as R from '../src/game/rules';
 import { parseSave } from '../src/game/save';
 import { newGame, type State } from '../src/game/state';
+import * as W from '../src/game/world';
 
 const never = () => 0.999;
 const open = (): State => {
@@ -89,5 +90,42 @@ describe('saves', () => {
     expect(s.beds).toHaveLength(4);
     expect(s.weather).toBe('clear');
     expect(() => parseSave('{}')).toThrow();
+  });
+});
+
+describe('world', () => {
+  it('stops the player at solid things and lets them slide', () => {
+    const s = open();
+    const bed = W.BEDS[0];
+    const p = W.move({ x: bed.x + 12, y: bed.y - 1 }, 3, 6, W.solids(s));
+    expect(p).toEqual({ x: bed.x + 15, y: bed.y - 1 });
+  });
+
+  it('targets the nearest thing and names the action', () => {
+    const s = open();
+    const bed = W.BEDS[0];
+    const t = W.nearest({ x: bed.x + 12, y: bed.y - 2 }, { x: 0, y: 1 }, W.spots(s, new Map()));
+    expect(t).toEqual({ kind: 'bed', index: 0 });
+    expect(W.prompt(s, t!, 0).label).toBe('Plant Shoot');
+    expect(W.nearest({ x: 104, y: 70 }, { x: 0, y: 1 }, W.spots(s, new Map()))).toBeNull();
+  });
+
+  it('limits harvests to the basket size', () => {
+    const s = open();
+    R.plant(s, 0, 0);
+    s.beds[0]!.progress = 1;
+    s.crate[0] = [R.basketSize(s), 0];
+    expect(R.tend(s, 0)).toBeNull();
+    expect(W.prompt(s, { kind: 'bed', index: 0 }, 0).label).toBe('Basket full');
+  });
+
+  it('sends the helper to a ripe flower', () => {
+    const s = open();
+    R.plant(s, 2, 0);
+    s.beds[2]!.progress = 1;
+    const helper = { x: 24, y: 70, bed: null };
+    let reached: number | null = null;
+    for (let i = 0; i < 100 && reached === null; i++) reached = W.moveHelper(s, helper, 0.1);
+    expect(reached).toBe(2);
   });
 });

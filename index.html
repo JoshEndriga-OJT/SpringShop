@@ -3,21 +3,25 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#14102a" />
+  <meta name="theme-color" content="#2a1b3d" />
   <meta name="description" content="Grow flowers, run your stall and become a Master Gardener." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>🌷</text></svg>" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;700&display=swap" />
   <title>Spring Shop</title>
 </head>
 <body>
   <div id="app">
     <section id="menu" class="screen">
-      <h1>🌷 Spring Shop</h1>
+      <h1>Spring Shop</h1>
       <p>Grow it. Sell it.</p>
       <p id="save-error" class="warn" role="alert" hidden></p>
       <button class="btn wide" data-act="continue" id="continue">Continue</button>
       <button class="btn wide" data-act="newGame" id="new">New game</button>
       <button class="btn ghost wide" data-act="export">Export save</button>
-      <label class="btn ghost wide">Import save<input type="file" id="import" accept="application/json,.json" hidden /></label>
+      <button class="btn ghost wide" data-act="import">Import save</button>
+      <input type="file" id="import" accept="application/json,.json" hidden />
+      <p class="keys">Move: joystick, WASD, arrows or left stick<br />Interact: button, E, Space or A<br />Seeds: button, Q / R or bumpers</p>
     </section>
 
     <div id="game" hidden>
@@ -25,40 +29,29 @@
         <span id="coins"></span>
         <span id="status"></span>
         <span class="spacer"></span>
-        <button class="icon" data-act="upgrades" aria-label="Upgrades">🛠️</button>
         <button class="icon" data-act="guide" aria-label="Field guide and awards">📖</button>
         <button class="icon" data-act="mute" id="mute" aria-label="Sound"></button>
         <button class="icon" data-act="menu" aria-label="Main menu">☰</button>
       </header>
       <div id="clock"><i></i></div>
-      <p id="hint" role="status"></p>
-
-      <main id="garden">
-        <div id="decor"></div>
-        <div id="beds"></div>
-        <div id="seedbar"></div>
-      </main>
-
-      <main id="market" hidden>
-        <div id="street"><div id="awning"></div><div id="customers"></div></div>
-        <div id="shelf"></div>
-        <div class="row"><span>Price</span><span id="prices" class="row"></span></div>
-        <h3>Special orders <small id="streak"></small></h3>
-        <div id="orders"></div>
-        <h3>Crate</h3>
-        <div id="crate"></div>
-        <button class="btn wide" data-act="stockAll">Fill the stall</button>
-      </main>
-
-      <nav>
-        <button data-act="tab" data-arg="garden" id="tab-garden">🌱 Garden</button>
-        <button data-act="tab" data-arg="market" id="tab-market">🧺 Market <b id="badge"></b></button>
-      </nav>
-      <div id="rain" hidden></div>
+      <div id="stage">
+        <canvas id="world" aria-label="Your garden and flower stall"></canvas>
+        <p id="hint" role="status"></p>
+        <div id="hud">
+          <span id="basket"></span>
+          <span id="waiting"></span>
+          <span id="streak"></span>
+        </div>
+        <div id="stick" aria-hidden="true"><i id="knob"></i></div>
+        <div id="actions">
+          <button id="seed" aria-label="Change seed"></button>
+          <button id="interact"></button>
+        </div>
+      </div>
     </div>
 
-    <dialog id="day-dialog"></dialog>
-    <dialog id="panel"><div id="panel-body"></div><button class="btn wide" data-act="close">Close</button></dialog>
+    <dialog id="day-dialog"><div id="day-body"></div></dialog>
+    <dialog id="panel"><div id="panel-body"></div><button class="btn wide ghost" data-act="close">Close</button></dialog>
     <div id="toast" role="status"></div>
   </div>
   <script type="module" src="/src/main.ts"></script>

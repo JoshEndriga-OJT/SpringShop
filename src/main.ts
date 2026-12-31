@@ -3,24 +3,51 @@ import { AWARDS, DAY_SECONDS, FLOWERS, WEATHER, type PriceLevel, type UpgradeId 
 import * as R from './game/rules';
 import { parseSave, SAVE_KEY } from './game/save';
 import { newGame, type State } from './game/state';
-import { bedArt, customerArt, decorArt, flowerIcon, stallArt } from './ui/art';
+import * as W from './game/world';
+import { flowerIcon } from './ui/art';
 import { isMuted, play, toggleMute, type Sound } from './ui/audio';
+import { createInput, type Command } from './ui/input';
+import { drawScene, WALK_SECONDS, walkerX, type Scene } from './ui/scene';
 import * as V from './ui/views';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T;
 const dayDialog = $<HTMLDialogElement>('day-dialog');
 const panel = $<HTMLDialogElement>('panel');
+const canvas = $<HTMLCanvasElement>('world');
+const ctx = canvas.getContext('2d')!;
 const rng = Math.random;
+
+type Panel = { kind: 'upgrades' } | { kind: 'guide' } | { kind: 'stall' } | { kind: 'order'; id: number };
 
 let state: State | null = null;
 let selected = 0;
-let tab: 'garden' | 'market' = 'garden';
 let inMenu = true;
-let panelKind: 'upgrades' | 'guide' | null = null;
+let openKind: Panel | null = null;
 let toastTimer = 0;
 let saveFailed = false;
+let busy = 0;
 
-/** Replaces markup only when it changes, so taps and animations aren't interrupted. */
+const scene: Scene = {
+  player: { ...W.SPAWN },
+  facing: 'down',
+  moving: false,
+  time: 0,
+  target: null,
+  helper: { x: 24, y: 70, bed: null },
+  walkers: [],
+  slots: new Map(),
+};
+
+function resetScene(): void {
+  scene.player = { ...W.SPAWN };
+  scene.facing = 'down';
+  scene.walkers = [];
+  scene.slots.clear();
+  scene.helper = { x: 24, y: 70, bed: null };
+  busy = 0;
+}
+
+/** Replaces markup only when it changes, so taps and focus aren't lost. */
 const cache = new Map<string, string>();
 function html(el: HTMLElement, markup: string): void {
   if (cache.get(el.id) === markup) return;
@@ -30,6 +57,8 @@ function html(el: HTMLElement, markup: string): void {
 
 function toast(message: string): void {
   const el = $('toast');
+  // An open dialog sits above the page, so the message has to live inside it.
+  (panel.open ? panel : dayDialog.open ? dayDialog : $('app')).append(el);
   el.textContent = message;
   el.classList.add('show');
   window.clearTimeout(toastTimer);
@@ -70,28 +99,14 @@ function load(): void {
   }
 }
 
-function renderBeds(s: State): void {
-  const root = $('beds');
-  root.classList.toggle('few', s.beds.length <= 4);
-  while (root.children.length > s.beds.length) root.lastElementChild!.remove();
-  while (root.children.length < s.beds.length) {
-    const i = root.children.length;
-    cache.delete(`bed-${i}`);
-    root.insertAdjacentHTML('beforeend', `<button class="bed" id="bed-${i}" data-act="bed" data-arg="${i}"></button>`);
+const playing = (): boolean => !!state && !inMenu && !panel.open && !dayDialog.open && state.phase === 'day';
+
+/** Gives each waiting order a free place to stand. */
+function seat(s: State): void {
+  for (const id of scene.slots.keys()) if (!s.orders.some((o) => o.id === id)) scene.slots.delete(id);
+  for (const o of s.orders) {
+    if (!scene.slots.has(o.id)) scene.slots.set(o.id, [...scene.slots.values()].includes(0) ? 1 : 0);
   }
-  s.beds.forEach((p, i) => {
-    const el = $(`bed-${i}`);
-    const stage = !p ? 0 : p.progress >= 1 ? 3 : p.progress >= 0.55 ? 2 : p.progress >= 0.2 ? 1 : 0;
-    const dry = !!p && !p.watered;
-    const ripe = stage === 3;
-    const tag = p?.weed ? '🌿' : dry ? '💧' : ripe ? '✨' : '';
-    html(el, `${bedArt(p ? p.flower : null, stage, !!p?.watered, !!p?.weed)}<span class="tag">${tag}</span>${p && !ripe ? '<span class="bar"><i></i></span>' : ''}`);
-    el.classList.toggle('ripe', ripe);
-    const what = !p ? 'empty' : `${FLOWERS[p.flower].name}, ${p.weed ? 'has weeds' : ripe ? 'ready to harvest' : dry ? 'needs water' : 'growing'}`;
-    el.setAttribute('aria-label', `Bed ${i + 1}: ${what}`);
-    const fill = el.querySelector<HTMLElement>('.bar i');
-    if (fill && p) fill.style.width = `${p.progress * 100}%`;
-  });
 }
 
 function render(): void {
@@ -109,32 +124,42 @@ function render(): void {
   const w = WEATHER[s.weather];
   html($('status'), `Day ${s.day} <span title="${w.name}">${w.icon}</span>`);
   ($('clock').firstElementChild as HTMLElement).style.width = `${(s.timeLeft / DAY_SECONDS) * 100}%`;
-  html($('hint'), V.hint(s, tab));
-  $('rain').hidden = s.weather !== 'rain' || s.phase !== 'day';
-
-  $('garden').hidden = tab !== 'garden';
-  $('market').hidden = tab !== 'market';
-  for (const name of ['garden', 'market']) $(`tab-${name}`).classList.toggle('on', tab === name);
+  html($('hint'), V.hint(s));
+  html($('basket'), `Basket ${R.total(s.crate)}/${R.basketSize(s)}`);
   const ready = s.orders.filter((o) => R.canFill(s, o)).length;
-  html($('badge'), ready ? String(ready) : '');
+  html($('waiting'), s.orders.length ? `Orders ${s.orders.length}${ready ? ` · <b class="ok">${ready} ready</b>` : ''}` : '');
+  html($('streak'), s.streak ? `×${R.streakMultiplier(s.streak).toFixed(1)} · ${Math.ceil(s.streakLeft)}s` : '');
 
-  renderBeds(s);
-  html($('decor'), decorArt(s.upgrades));
-  html($('seedbar'), V.seedBar(s, selected));
-  html($('awning'), stallArt(s.upgrades.awning));
-  html($('shelf'), V.shelf(s));
-  html($('prices'), V.priceBar(s));
-  html($('orders'), V.orders(s));
-  html($('crate'), V.crate(s));
-  html($('streak'), s.streak ? `×${R.streakMultiplier(s.streak).toFixed(1)} streak · ${Math.ceil(s.streakLeft)}s` : '');
+  const cost = R.seedCost(s, selected);
+  html($('seed'), `${flowerIcon(selected)}<span>${FLOWERS[selected].name}<br>${cost ? V.coin(cost) : 'Free'}</span>`);
+  const prompt = scene.target ? W.prompt(s, scene.target, selected) : null;
+  const button = $<HTMLButtonElement>('interact');
+  html(button, prompt ? prompt.label : '…');
+  button.disabled = !prompt?.enabled;
 
   if (s.phase === 'day') {
     if (dayDialog.open) dayDialog.close();
   } else {
-    html(dayDialog, s.phase === 'morning' ? V.morning(s) : V.evening(s));
+    html($('day-body'), s.phase === 'morning' ? V.morning(s) : V.evening(s));
     if (!dayDialog.open && !panel.open) dayDialog.showModal();
   }
-  if (panel.open && panelKind) html($('panel-body'), panelKind === 'upgrades' ? `<h2>Upgrades</h2>${V.upgrades(s)}` : V.guide(s));
+  if (panel.open && openKind) {
+    const k = openKind;
+    html($('panel-body'),
+      k.kind === 'upgrades' ? `<h2>Upgrades</h2>${V.upgrades(s)}`
+      : k.kind === 'guide' ? V.guide(s)
+      : k.kind === 'stall' ? V.stall(s)
+      : V.order(s, k.id));
+  }
+}
+
+function openPanel(next: Panel): void {
+  openKind = next;
+  cache.delete('panel-body');
+  input.reset();
+  if (dayDialog.open) dayDialog.close();
+  if (!panel.open) panel.showModal();
+  render();
 }
 
 function announce(events: R.GameEvent[]): void {
@@ -144,27 +169,14 @@ function announce(events: R.GameEvent[]): void {
       toast(a.id === 'master' ? '👑 Master Gardener! You completed Spring Shop. Keep playing as long as you like.' : `🏆 ${a.name}: +${a.reward} coins`);
       play('unlock');
     } else if (e.type === 'customer') {
-      showCustomer(e);
-    } else if (e.type === 'harvest') {
-      play('pop');
+      scene.walkers.push({ x: -12, age: 0, flower: e.flower, text: e.bought ? `+${e.coins}` : 'Pricey!', look: Math.floor(rng() * 20) });
+      if (e.bought) play('coin');
     } else if (e.type === 'dayEnd') {
       panel.close();
+      input.reset();
       play('unlock');
     }
   }
-}
-
-function showCustomer(e: Extract<R.GameEvent, { type: 'customer' }>): void {
-  if (tab !== 'market') {
-    if (e.bought) play('coin');
-    return;
-  }
-  const el = document.createElement('div');
-  el.className = 'walker';
-  el.innerHTML = `<b>${e.bought ? `+${e.coins} 🪙` : 'Too pricey'}</b>${customerArt(Math.floor(rng() * 20))}${flowerIcon(e.flower)}`;
-  el.addEventListener('animationend', () => el.remove());
-  $('customers').append(el);
-  if (e.bought) play('coin');
 }
 
 /** Plays the sound and saves only when the action did something. */
@@ -177,37 +189,78 @@ function done(ok: unknown, sound: Sound, fail = ''): void {
 
 const POOR = 'Not enough coins.';
 
+function interact(): void {
+  const s = state;
+  const t = scene.target;
+  if (!s || !t || busy > 0 || !playing()) return;
+  if (t.kind === 'shed') return openPanel({ kind: 'upgrades' });
+  if (t.kind === 'stall') return openPanel({ kind: 'stall' });
+  if (t.kind === 'order') {
+    const order = s.orders.find((o) => o.id === t.id);
+    if (!order || !R.canFill(s, order)) return openPanel({ kind: 'order', id: t.id });
+    done(R.fillOrder(s, t.id), 'coin');
+  } else if (t.kind === 'plot') {
+    done(R.buyBed(s), 'unlock', POOR);
+  } else {
+    if (!s.beds[t.index]) done(R.plant(s, t.index, selected), 'plant', POOR);
+    else {
+      const e = R.tend(s, t.index);
+      if (!e) return;
+      done(e, e.type === 'water' ? 'water' : 'pop');
+    }
+    busy = s.upgrades.clip ? 0.2 : 0.45;
+  }
+  announce(R.claimAwards(s));
+  render();
+}
+
+function cycleSeed(step: number): void {
+  if (!state || !playing()) return;
+  selected = (selected + step + state.unlocked) % state.unlocked;
+  play('tap');
+  render();
+}
+
+/** Lets a controller move through menu and dialog buttons. */
+function focusMove(step: number): void {
+  const root = panel.open ? panel : dayDialog.open ? dayDialog : $('menu');
+  const list = [...root.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].filter((b) => !b.hidden);
+  if (!list.length) return;
+  const at = list.indexOf(document.activeElement as HTMLButtonElement);
+  list[at < 0 ? 0 : (at + step + list.length) % list.length].focus();
+}
+
+function command(c: Command): void {
+  if (playing()) {
+    if (c === 'interact') interact();
+    else if (c === 'prevSeed') cycleSeed(-1);
+    else if (c === 'nextSeed') cycleSeed(1);
+  } else if (c === 'up') focusMove(-1);
+  else if (c === 'down') focusMove(1);
+  else if (c === 'back') panel.close();
+  else if (c === 'interact') {
+    const el = document.activeElement;
+    if (el instanceof HTMLButtonElement) el.click();
+    else focusMove(1);
+  }
+}
+
+const input = createInput($('stick'), $('knob'), command, playing);
+
 const actions: Record<string, (s: State, arg: string) => void> = {
-  bed: (s, arg) => {
-    const i = Number(arg);
-    if (!s.beds[i]) return done(R.plant(s, i, selected), 'plant', POOR);
-    const e = R.tend(s, i);
-    done(e, e?.type === 'water' ? 'water' : 'pop');
-  },
-  seed: (_, arg) => { selected = Number(arg); play('tap'); },
-  plantAll: (s) => done(R.plantAll(s, selected), 'plant', 'No empty beds you can afford.'),
-  waterAll: (s) => done(R.waterAll(s), 'water', 'Nothing needs water.'),
-  harvestAll: (s) => done(R.harvestAll(s), 'pop', 'Nothing is ready yet.'),
   stock: (s, arg) => done(R.stockStall(s, Number(arg)), 'tap', 'The stall is full.'),
   stockAll: (s) => done(R.stockAll(s), 'tap', 'Nothing to add, or the stall is full.'),
   unstock: (s, arg) => done(R.unstock(s, Number(arg)), 'tap'),
   quick: (s, arg) => done(R.quickSell(s, Number(arg)), 'coin'),
   price: (s, arg) => { s.price = arg as PriceLevel; done(true, 'tap'); },
-  fill: (s, arg) => done(R.fillOrder(s, Number(arg)), 'coin'),
-  skip: (s, arg) => done(R.skipOrder(s, Number(arg)), 'tap'),
-  open: (s) => done(R.openShop(s), 'unlock'),
+  fill: (s, arg) => { done(R.fillOrder(s, Number(arg)), 'coin'); panel.close(); },
+  skip: (s, arg) => { done(R.skipOrder(s, Number(arg)), 'tap'); panel.close(); },
+  open: (s) => { done(R.openShop(s), 'unlock'); (document.activeElement as HTMLElement | null)?.blur(); },
   sleep: (s) => done(R.sleep(s, rng), 'tap'),
   buyBed: (s) => done(R.buyBed(s), 'unlock', POOR),
   buyFlower: (s) => done(R.buyFlower(s), 'unlock', POOR),
   buyUp: (s, arg) => done(R.buyUpgrade(s, arg as UpgradeId), 'unlock', POOR),
 };
-
-function openPanel(kind: 'upgrades' | 'guide'): void {
-  panelKind = kind;
-  cache.delete('panel-body');
-  if (dayDialog.open) dayDialog.close();
-  panel.showModal();
-}
 
 document.addEventListener('click', (event) => {
   const el = (event.target as Element).closest<HTMLElement>('[data-act]');
@@ -219,27 +272,34 @@ document.addEventListener('click', (event) => {
     if (state && !confirm('Start over? This replaces your current progress.')) return;
     state = newGame();
     selected = 0;
-    tab = 'garden';
     inMenu = false;
+    resetScene();
     save();
   } else if (act === 'continue') inMenu = false;
-  else if (act === 'menu') { inMenu = true; save(); }
-  else if (act === 'mute') { toggleMute(); play('tap'); }
-  else if (act === 'tab') { tab = arg === 'market' ? 'market' : 'garden'; play('tap'); }
-  else if (act === 'upgrades' || act === 'guide') openPanel(act);
+  else if (act === 'menu') { panel.close(); inMenu = true; input.reset(); save(); }
+  else if (act === 'mute') { toggleMute(); play('tap'); el.blur(); }
+  else if (act === 'guide' || act === 'upgrades') return openPanel({ kind: act as 'guide' | 'upgrades' });
   else if (act === 'close') panel.close();
   else if (act === 'export') exportSave();
+  else if (act === 'import') $('import').click();
   else if (state) actions[act]?.(state, arg);
 
   if (state) announce(R.claimAwards(state));
   render();
 });
 
+// Pointer events let a second finger press these while the first holds the joystick.
+$('interact').addEventListener('pointerdown', (e) => { e.preventDefault(); interact(); });
+$('seed').addEventListener('pointerdown', (e) => { e.preventDefault(); cycleSeed(1); });
+// Keyboard and screen readers send a click with no pointer.
+$('interact').addEventListener('click', (e) => { if (e.detail === 0) interact(); });
+$('seed').addEventListener('click', (e) => { if (e.detail === 0) cycleSeed(1); });
+
 // The day can't be dismissed with Escape; it needs a button.
 dayDialog.addEventListener('cancel', (e) => e.preventDefault());
 // Some browsers close it on a second Escape anyway, so reopen it if the game still needs it.
 dayDialog.addEventListener('close', () => render());
-panel.addEventListener('close', () => { panelKind = null; render(); });
+panel.addEventListener('close', () => { openKind = null; render(); });
 
 function exportSave(): void {
   if (!state) return toast('Nothing to export yet.');
@@ -251,9 +311,9 @@ function exportSave(): void {
 }
 
 $<HTMLInputElement>('import').addEventListener('change', async (event) => {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = '';
+  const el = event.target as HTMLInputElement;
+  const file = el.files?.[0];
+  el.value = '';
   if (!file) return;
   try {
     if (file.size > 100_000) throw new Error('File too large');
@@ -261,6 +321,7 @@ $<HTMLInputElement>('import').addEventListener('change', async (event) => {
     if (state && !confirm('Replace your current progress with this save?')) return;
     state = imported;
     selected = 0;
+    resetScene();
     save();
     toast('Save imported.');
   } catch (error) {
@@ -270,25 +331,81 @@ $<HTMLInputElement>('import').addEventListener('change', async (event) => {
   render();
 });
 
+/** Sizes the canvas in whole game pixels so the art stays crisp. */
+function draw(s: State): void {
+  const { clientWidth: cw, clientHeight: ch } = canvas;
+  if (!cw || !ch) return;
+  const scale = Math.max(2, Math.min(Math.floor(cw / 176), Math.floor(ch / 200)));
+  const vw = Math.ceil(cw / scale);
+  const vh = Math.ceil(ch / scale);
+  if (canvas.width !== vw || canvas.height !== vh) {
+    canvas.width = vw;
+    canvas.height = vh;
+  }
+  ctx.imageSmoothingEnabled = false;
+  const follow = (at: number, view: number, size: number, extra: number) =>
+    view >= size + extra ? (size + extra - view) / 2 : Math.min(size + extra - view, Math.max(0, at - view / 2));
+  // Extra room below lets the stall and road scroll above the on-screen controls.
+  const camX = Math.round(follow(scene.player.x, vw, W.WORLD.w, 0));
+  const camY = Math.round(follow(scene.player.y, vh, W.WORLD.h, Math.ceil(120 / scale)));
+  ctx.setTransform(1, 0, 0, 1, -camX, -camY);
+  const spot = scene.target && W.spots(s, scene.slots).find((x) => JSON.stringify(x.target) === JSON.stringify(scene.target));
+  drawScene(ctx, s, scene, spot ? spot.rect : null);
+}
+
 let last = performance.now();
 let sinceSave = 0;
-setInterval(() => {
-  const now = performance.now();
+function frame(now: number): void {
   // Capped so a sleeping phone or hidden tab doesn't skip the day ahead.
-  const dt = Math.min(0.5, (now - last) / 1000);
+  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
-  if (!state || inMenu || panel.open || document.hidden || state.phase !== 'day') return;
-  announce([...R.tick(state, dt, rng), ...R.claimAwards(state)]);
-  sinceSave += dt;
-  if (sinceSave >= 2 || state.phase !== 'day') {
-    sinceSave = 0;
-    save();
+  const direction = input.poll();
+  const s = state;
+  if (s && !inMenu) {
+    scene.moving = false;
+    if (playing()) {
+      scene.time += dt;
+      busy = Math.max(0, busy - dt);
+      if (busy === 0 && (direction.x || direction.y)) {
+        const speed = 58 * (1 + 0.15 * s.upgrades.boots) * dt;
+        const next = W.move(scene.player, direction.x * speed, direction.y * speed, W.solids(s));
+        scene.moving = next.x !== scene.player.x || next.y !== scene.player.y;
+        scene.player = next;
+        scene.facing = Math.abs(direction.x) > Math.abs(direction.y)
+          ? (direction.x < 0 ? 'left' : 'right')
+          : (direction.y < 0 ? 'up' : 'down');
+      }
+      announce([...R.tick(s, dt, rng), ...R.claimAwards(s)]);
+      if (s.upgrades.bot) {
+        const bed = W.moveHelper(s, scene.helper, dt);
+        if (bed !== null && R.tend(s, bed)) {
+          play('pop');
+          save();
+        }
+      }
+      for (const w of scene.walkers) {
+        w.age += dt;
+        w.x = walkerX(w.age);
+      }
+      scene.walkers = scene.walkers.filter((w) => w.age < WALK_SECONDS);
+      sinceSave += dt;
+      if (sinceSave >= 2 || s.phase !== 'day') {
+        sinceSave = 0;
+        save();
+      }
+    }
+    seat(s);
+    const facing = { down: { x: 0, y: 1 }, up: { x: 0, y: -1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }[scene.facing];
+    scene.target = s.phase === 'day' ? W.nearest(scene.player, facing, W.spots(s, scene.slots)) : null;
+    render();
+    draw(s);
   }
-  render();
-}, 100);
+  requestAnimationFrame(frame);
+}
 
-document.addEventListener('visibilitychange', () => { if (document.hidden) save(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { input.reset(); save(); } });
 window.addEventListener('pagehide', save);
 
 load();
 render();
+requestAnimationFrame(frame);

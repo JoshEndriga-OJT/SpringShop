@@ -4,6 +4,8 @@ import {
 } from './data';
 import { emptyReport, type Order, type State, type Stock } from './state';
 
+export const STREAK_SECONDS = 45;
+
 export type Rng = () => number;
 
 export type GameEvent =
@@ -13,6 +15,8 @@ export type GameEvent =
 
 export const count = (s: Stock): number => s[0] + s[1];
 export const total = (stocks: Stock[]): number => stocks.reduce((n, s) => n + count(s), 0);
+export const basketSize = (s: State): number => 12 + 8 * s.upgrades.basket;
+export const basketFull = (s: State): boolean => total(s.crate) >= basketSize(s);
 export const stallSize = (s: State): number => 8 + 4 * s.upgrades.shelf;
 export const seedCost = (s: State, flower: number): number =>
   flower === 0 && s.coins < FLOWERS[0].seed ? 0 : FLOWERS[flower].seed;
@@ -56,6 +60,7 @@ export function tend(s: State, bed: number): GameEvent | null {
     return { type: 'weed' };
   }
   if (p.progress >= 1) {
+    if (basketFull(s)) return null;
     s.beds[bed] = null;
     s.crate[p.flower][0]++;
     s.harvested[p.flower]++;
@@ -69,10 +74,6 @@ export function tend(s: State, bed: number): GameEvent | null {
   return null;
 }
 
-export function plantAll(s: State, flower: number): number {
-  return s.beds.reduce((n, _, i) => n + (plant(s, i, flower) ? 1 : 0), 0);
-}
-
 export function waterAll(s: State): number {
   let n = 0;
   if (s.phase !== 'day') return n;
@@ -83,10 +84,6 @@ export function waterAll(s: State): number {
     }
   }
   return n;
-}
-
-export function harvestAll(s: State): number {
-  return s.beds.reduce((n, p, i) => n + (p && p.progress >= 1 && !p.weed && tend(s, i) ? 1 : 0), 0);
 }
 
 export function stockStall(s: State, flower: number): boolean {
@@ -152,7 +149,7 @@ export function fillOrder(s: State, id: number): number {
   s.report.orders += coins;
   s.ordersDone++;
   s.streak = Math.min(10, s.streak + 1);
-  s.streakLeft = 30;
+  s.streakLeft = STREAK_SECONDS;
   return coins;
 }
 
@@ -252,7 +249,7 @@ export function tick(s: State, dt: number, rng: Rng): GameEvent[] {
   const speed = (s.weather === 'sun' ? 1.25 : 1) * (s.upgrades.fountain ? 1.1 : 1);
   const weedRate = s.upgrades.gnome ? 0.002 : 0.004;
 
-  s.beds.forEach((p, i) => {
+  s.beds.forEach((p) => {
     if (!p) return;
     if (!p.watered) {
       p.dryFor += step;
@@ -264,10 +261,6 @@ export function tick(s: State, dt: number, rng: Rng): GameEvent[] {
       p.progress = Math.min(1, p.progress + (step * speed) / seconds);
       // No weeds in the first day, so new players learn the basics first.
       if (s.day > 1 && p.progress < 1 && rng() < weedRate * step) p.weed = true;
-    }
-    if (p.progress >= 1 && s.upgrades.bot) {
-      const e = tend(s, i);
-      if (e) events.push(e);
     }
   });
 

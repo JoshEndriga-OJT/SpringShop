@@ -1,4 +1,5 @@
-import { AWARDS, FLOWERS, MAX_BEDS, PRICES, START_BEDS, UPGRADES, UPGRADE_IDS, WEATHER } from './data';
+import { AWARDS, DAY_SECONDS, FLOWERS, MAX_BEDS, PRICES, START_BEDS, UPGRADES, UPGRADE_IDS, WEATHER } from './data';
+import { STREAK_SECONDS } from './rules';
 import { emptyReport, newGame, type Plant, type State, type Stock } from './state';
 
 export const SAVE_KEY = 'springshop.save.v1';
@@ -49,7 +50,7 @@ export function parseSave(text: string): State {
     coins: int(raw.coins, s.coins),
     day: int(raw.day, 1, 1),
     phase: raw.phase === 'day' || raw.phase === 'evening' ? raw.phase : 'morning',
-    timeLeft: num(raw.timeLeft, 0, 0, 180),
+    timeLeft: num(raw.timeLeft, 0, 0, DAY_SECONDS),
     weather: typeof raw.weather === 'string' && Object.hasOwn(WEATHER, raw.weather) ? (raw.weather as State['weather']) : 'clear',
     popular: int(raw.popular, 0, 0, unlocked - 1),
     unlocked,
@@ -68,7 +69,7 @@ export function parseSave(text: string): State {
     orderIn: num(raw.orderIn, 20, 0, 60),
     skipIn: num(raw.skipIn, 0, 0, 30),
     streak: int(raw.streak, 0, 0, 10),
-    streakLeft: num(raw.streakLeft, 0, 0, 30),
+    streakLeft: num(raw.streakLeft, 0, 0, STREAK_SECONDS),
     customerIn: num(raw.customerIn, 4, 0, 30),
     harvested: FLOWERS.map((_, i) => int(harvested[i], 0)),
     soldTotal: int(raw.soldTotal, 0),

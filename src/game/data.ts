@@ -1,4 +1,4 @@
-export const DAY_SECONDS = 180;
+export const DAY_SECONDS = 210;
 export const MAX_BEDS = 12;
 export const START_BEDS = 4;
 export const START_COINS = 50;
@@ -32,7 +32,7 @@ export const FLOWERS: readonly Flower[] = [
 export const BED_PRICES = [100, 220, 450, 850, 1500, 2600, 4200, 6500];
 
 export type UpgradeId =
-  | 'soil' | 'clip' | 'mist' | 'bot'
+  | 'soil' | 'clip' | 'mist' | 'bot' | 'boots' | 'basket'
   | 'shelf' | 'awning' | 'ribbon'
   | 'pots' | 'lantern' | 'gnome' | 'fountain';
 
@@ -45,9 +45,11 @@ export interface Upgrade {
 
 export const UPGRADES: Record<UpgradeId, Upgrade> = {
   soil: { name: 'Rich Soil', info: '10% shorter grow time per level', group: 'Gear', prices: [200, 600, 1800, 4500] },
-  clip: { name: 'Quick-Clip', info: 'Plant, Water and Harvest All buttons', group: 'Gear', prices: [500] },
+  clip: { name: 'Quick Tools', info: 'Garden actions are twice as fast', group: 'Gear', prices: [500] },
   mist: { name: 'Auto-Mist', info: 'Waters new plants after 2 seconds', group: 'Gear', prices: [1200] },
-  bot: { name: 'Harvester Bot', info: 'Picks ripe flowers for you', group: 'Gear', prices: [5000] },
+  bot: { name: 'Harvester Bot', info: 'A helper that walks over and picks ripe flowers', group: 'Gear', prices: [5000] },
+  boots: { name: 'Trail Boots', info: 'Walk 15% faster per level', group: 'Gear', prices: [250, 1200] },
+  basket: { name: 'Bigger Basket', info: 'Carry 8 more flowers per level', group: 'Gear', prices: [150, 600, 2000] },
   shelf: { name: 'Bigger Shelf', info: '+4 flowers on display per level', group: 'Stall', prices: [150, 700, 2500] },
   awning: { name: 'Bright Awning', info: 'Customers arrive more often', group: 'Stall', prices: [300, 1400, 4000] },
   ribbon: { name: 'Gift Ribbons', info: '+5% on stall sales per level', group: 'Stall', prices: [400, 2000] },

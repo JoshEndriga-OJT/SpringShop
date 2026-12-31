@@ -36,12 +36,12 @@ function tone(from: number, to: number, length: number, delay = 0, type: Oscilla
 }
 
 const SOUNDS: Record<Sound, () => void> = {
-  tap: () => tone(600, 500, 0.05),
-  plant: () => tone(140, 50, 0.14, 0, 'triangle', 0.25),
-  water: () => { tone(400, 900, 0.1); tone(700, 300, 0.12, 0.07); },
-  pop: () => tone(300, 900, 0.08, 0, 'square', 0.06),
-  coin: () => { tone(988, 988, 0.08); tone(1319, 1319, 0.2, 0.07); },
-  unlock: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.3, i * 0.08, 'triangle')),
+  tap: () => tone(660, 660, 0.04, 0, 'square', 0.05),
+  plant: () => tone(160, 60, 0.12, 0, 'square', 0.12),
+  water: () => [500, 700, 900].forEach((f, i) => tone(f, f * 0.7, 0.05, i * 0.05, 'square', 0.05)),
+  pop: () => tone(330, 990, 0.09, 0, 'square', 0.07),
+  coin: () => { tone(988, 988, 0.07, 0, 'square', 0.07); tone(1319, 1319, 0.18, 0.07, 'square', 0.07); },
+  unlock: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, f, 0.14, i * 0.09, 'square', 0.07)),
 };
 
 /** Browsers only allow audio after a tap, so the context is created on first use. */
