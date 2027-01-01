@@ -31,6 +31,7 @@ let busy = 0;
 let houseTab: V.HouseTab = 'seeds';
 /** Equipment in hand, and where to put it back if the player cancels. */
 let placing: { id: number; from: Device['at'] } | null = null;
+let houseOpened = false;
 
 const scene: Scene = {
   player: { ...W.SPAWN },
@@ -55,6 +56,7 @@ function resetScene(): void {
   placing = null;
   scene.ghost = null;
   scene.plotMarks = [];
+  houseOpened = false;
 }
 
 /** Replaces markup only when it changes, so taps and focus aren't lost. */
@@ -504,6 +506,11 @@ function frame(now: number): void {
     }
     seat(s);
     scene.target = s.phase === 'day' ? W.nearest(scene.player, FACING[scene.facing], W.spots(s, scene.slots)) : null;
+    if (scene.target?.kind !== 'house') houseOpened = false;
+    else if (playing() && !placing && !houseOpened) {
+      houseOpened = true;
+      openPanel({ kind: 'house' });
+    }
     const held = heldDevice();
     scene.ghost = held && s.phase === 'day' ? { type: held.type, ...placeTarget(s, held) } : null;
     scene.plotMarks = held && DEVICES[held.type].onPlot ? W.BEDS.slice(0, s.beds.length).filter((_, i) => !R.deviceOnPlot(s, i)) : [];
