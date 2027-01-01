@@ -74,13 +74,18 @@ function parseHeld(v: unknown, unlocked: number): HeldItem {
     const qty = int(v.qty, 1, 1, 1e5);
     return { kind: 'seed', flower, qty };
   }
+  if (v.kind === 'product') {
+    const flower = int(v.flower, 0, 0, unlocked - 1);
+    const qty = int(v.qty, 1, 1, 1e5);
+    return { kind: 'product', flower, qty };
+  }
   return { kind: 'hands' };
 }
 
 /** Rebuilds a state field by field, so edited or imported saves can't inject bad values. */
 export function parseSave(text: string): State {
   const raw: unknown = JSON.parse(text);
-  if (!isObj(raw) || (raw.version !== 1 && raw.version !== 2 && raw.version !== 3 && raw.version !== 4)) {
+  if (!isObj(raw) || (raw.version !== 1 && raw.version !== 2 && raw.version !== 3 && raw.version !== 4 && raw.version !== 5)) {
     throw new Error('Not a Spring Shop save');
   }
   const s = newGame();
@@ -113,14 +118,16 @@ export function parseSave(text: string): State {
 
   let drops: GroundDrop[] = [];
   let held: HeldItem = { kind: 'hands' };
-  if (raw.version === 4) {
+  if (raw.version === 4 || raw.version === 5) {
     held = parseHeld(raw.held, unlocked);
     drops = list(raw.drops).filter(isObj).slice(0, 120).map((d, idx) => {
-      const kind = d.kind === 'shovel' || d.kind === 'can' ? d.kind : 'seed';
+      const kind = d.kind === 'shovel' || d.kind === 'can' || d.kind === 'product' ? d.kind : 'seed';
       return {
         id: idx + 1,
         kind,
-        ...(kind === 'seed' ? { flower: d.flower === GRASS_FLOWER ? GRASS_FLOWER : int(d.flower, 0, 0, unlocked - 1) } : {}),
+        ...(kind === 'seed' || kind === 'product'
+          ? { flower: kind === 'seed' && d.flower === GRASS_FLOWER ? GRASS_FLOWER : int(d.flower, 0, 0, unlocked - 1) }
+          : {}),
         qty: int(d.qty, 1, 1, 1e5),
         gx: int(d.gx, 12, 1, 23),
         gy: int(d.gy, 6, 4, 15),
@@ -159,7 +166,6 @@ export function parseSave(text: string): State {
     weather: typeof raw.weather === 'string' && Object.hasOwn(WEATHER, raw.weather) ? (raw.weather as State['weather']) : 'clear',
     popular: int(raw.popular, 0, 0, unlocked - 1),
     unlocked,
-    crate: stocks(raw.crate),
     stall: stocks(raw.stall),
     price: typeof raw.price === 'string' && Object.hasOwn(PRICES, raw.price) ? (raw.price as State['price']) : 'fair',
     orders: list(raw.orders).filter(isObj).slice(0, 2).map((o, n) => ({

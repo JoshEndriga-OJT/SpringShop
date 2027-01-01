@@ -17,7 +17,7 @@ const ctx = canvas.getContext('2d')!;
 const rng = Math.random;
 
 type Panel =
-  | { kind: 'house' | 'shed' | 'guide' | 'stall' | 'bag' | 'menu' }
+  | { kind: 'house' | 'shed' | 'guide' | 'stall' | 'menu' }
   | { kind: 'order'; id: number; remote: boolean };
 
 let state: State | null = null;
@@ -149,7 +149,6 @@ function render(): void {
   $('dial').setAttribute('aria-label', dayUsed < 0.5 ? 'Morning' : dayUsed < 0.75 ? 'Afternoon' : 'Evening');
   html($('hint'), V.hint(s));
   html($('orderlist'), V.orderList(s));
-  html($('bag'), `🎒<small>${R.total(s.crate)}/${R.basketSize(s)}</small>`);
   html($('hotbar'), V.hotbar(s));
 
   const digList = s.held.kind === 'shovel' ? W.digTiles(s, scene.player, FACING[scene.facing]) : [];
@@ -180,7 +179,6 @@ function render(): void {
       shed: () => V.shed(s),
       guide: () => V.guide(s),
       stall: () => V.stall(s),
-      bag: () => V.inventory(s),
       menu: () => V.menu(isMuted()),
     };
     html($('panel-body'), k.kind === 'order' ? V.order(s, k.id, k.remote) : views[k.kind]());
@@ -348,13 +346,10 @@ function focusMove(step: number): void {
 }
 
 function command(c: Command): void {
-  if (inMenu && c === 'bag') return;
-  if (c === 'bag' && panel.open && openKind?.kind === 'bag') panel.close();
-  else if (playing()) {
+  if (playing()) {
     if (c === 'interact') interact();
     else if (c === 'drop') dropCurrentItem();
     else if (c === 'back') cancelPlacing();
-    else if (c === 'bag') openPanel({ kind: 'bag' });
   } else if (c === 'up') focusMove(-1);
   else if (c === 'down') focusMove(1);
   else if (c === 'prevSeed' && panel.open && openKind?.kind === 'house') cycleHouseTab(-1);
@@ -370,10 +365,10 @@ function command(c: Command): void {
 const input = createInput($('stick'), $('knob'), command, playing);
 
 const actions: Record<string, (s: State, arg: string) => void> = {
-  stock: (s, arg) => done(R.stockStall(s, Number(arg)), 'tap', 'The stall is full.'),
-  stockAll: (s) => done(R.stockAll(s), 'tap', 'Nothing to add, or the stall is full.'),
-  unstock: (s, arg) => done(R.unstock(s, Number(arg)), 'tap'),
-  quick: (s, arg) => done(R.quickSell(s, Number(arg)), 'coin'),
+  stock: (s) => done(R.stockHeldStall(s), 'tap', 'The stall is full.'),
+  stockAll: (s) => done(R.stockAllHeld(s), 'tap', 'Nothing to add, or the stall is full.'),
+  unstock: (s, arg) => done(R.unstock(s, Number(arg)), 'tap', 'Empty hands first (or hold same flower).'),
+  quick: (s) => done(R.quickSellHeld(s), 'coin'),
   price: (s, arg) => { s.price = arg as PriceLevel; done(true, 'tap'); },
   fill: (s, arg) => { done(R.fillOrder(s, Number(arg)), 'coin'); panel.close(); },
   skip: (s, arg) => { done(R.skipOrder(s, Number(arg)), 'tap'); panel.close(); },
@@ -420,7 +415,6 @@ document.addEventListener('click', (event) => {
   else if (act === 'menu') { cancelPlacing(); panel.close(); inMenu = true; input.reset(); save(); }
   else if (act === 'mute') { toggleMute(); play('tap'); }
   else if (act === 'burger') return openPanel({ kind: 'menu' });
-  else if (act === 'bag') return openPanel({ kind: 'bag' });
   else if (act === 'showOrder') return openPanel({ kind: 'order', id: Number(arg), remote: true });
   else if (act === 'guide' || act === 'house' || act === 'shed') return openPanel({ kind: act });
   else if (act === 'houseTab') { houseTab = arg as V.HouseTab; play('tap'); $('panel-body').scrollTop = 0; }
@@ -540,7 +534,8 @@ function frame(now: number): void {
       scene.time += dt;
       busy = Math.max(0, busy - dt);
       if (busy === 0 && (direction.x || direction.y)) {
-        const speed = 58 * (1 + 0.15 * s.upgrades.boots) * dt;
+        const rainSlow = s.weather === 'rain' && !s.upgrades.raincoat ? 0.68 : 1;
+        const speed = 58 * (1 + 0.15 * s.upgrades.boots) * rainSlow * dt;
         const next = W.move(scene.player, direction.x * speed, direction.y * speed, W.solids(s));
         scene.moving = next.x !== scene.player.x || next.y !== scene.player.y;
         scene.player = next;
@@ -558,7 +553,7 @@ function frame(now: number): void {
       announce([...R.tick(s, dt, rng), ...R.claimAwards(s)]);
       if (s.upgrades.bot) {
         const key = W.moveHelper(s, scene.helper, dt);
-        if (key !== null && R.tend(s, key, false)) {
+        if (key !== null && R.tend(s, key, true)) {
           play('pop');
           save();
         }

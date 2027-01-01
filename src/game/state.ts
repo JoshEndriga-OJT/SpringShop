@@ -37,11 +37,11 @@ export interface Device {
   at: { gx: number; gy: number } | null;
 }
 
-/** Any item lying on the ground grid (tool or seed pack). */
+/** Any item lying on the ground grid (tool, seed pack, or harvested product). */
 export interface GroundDrop {
   id: number;
-  kind: 'shovel' | 'can' | 'seed';
-  flower?: number; // 0..FLOWERS.length-1, or GRASS_FLOWER (-1)
+  kind: 'shovel' | 'can' | 'seed' | 'product';
+  flower?: number; // 0..FLOWERS.length-1, or GRASS_FLOWER (-1) for grass seed
   qty: number;
   gx: number;
   gy: number;
@@ -51,10 +51,11 @@ export type HeldItem =
   | { kind: 'hands' }
   | { kind: 'shovel' }
   | { kind: 'can' }
-  | { kind: 'seed'; flower: number; qty: number };
+  | { kind: 'seed'; flower: number; qty: number }
+  | { kind: 'product'; flower: number; qty: number };
 
 export interface State {
-  version: 4;
+  version: 5;
   water: number;
   shed: boolean;
   devices: Device[];
@@ -63,7 +64,7 @@ export interface State {
   plots: Record<string, Plant | null>;
   /** The single item currently held by the player (hands = empty). */
   held: HeldItem;
-  /** All items dropped on the ground grid (tools and seed packs). */
+  /** All items dropped on the ground grid (tools, seed packs, products). */
   drops: GroundDrop[];
   nextDropId: number;
   coins: number;
@@ -74,7 +75,6 @@ export interface State {
   popular: number;
   unlocked: number;
   upgrades: Record<UpgradeId, number>;
-  crate: Stock[];
   stall: Stock[];
   price: PriceLevel;
   orders: Order[];
@@ -105,14 +105,13 @@ export const emptyReport = (): DayReport => ({ sales: 0, orders: 0, quick: 0, so
 
 export function newGame(): State {
   return {
-    version: 4,
+    version: 5,
     water: 4,
     shed: false,
     devices: [],
     nextDeviceId: 1,
     plots: {},
     held: { kind: 'hands' },
-    // All starter items start dropped on the grass near spawn so the player picks them up.
     drops: [
       { id: 1, kind: 'shovel', qty: 1, gx: 10, gy: 6 },
       { id: 2, kind: 'can', qty: 1, gx: 11, gy: 6 },
@@ -128,7 +127,6 @@ export function newGame(): State {
     popular: 0,
     unlocked: 1,
     upgrades: Object.fromEntries(UPGRADE_IDS.map((id) => [id, 0])) as Record<UpgradeId, number>,
-    crate: emptyStocks(),
     stall: emptyStocks(),
     price: 'fair',
     orders: [],

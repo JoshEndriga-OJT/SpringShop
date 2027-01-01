@@ -16,8 +16,6 @@ export type GameEvent =
 
 export const count = (s: Stock): number => s[0] + s[1];
 export const total = (stocks: Stock[]): number => stocks.reduce((n, s) => n + count(s), 0);
-export const basketSize = (s: State): number => 12 + 8 * s.upgrades.basket;
-export const basketFull = (s: State): boolean => total(s.crate) >= basketSize(s);
 export const canSize = (s: State): number => 4 + 4 * s.upgrades.can;
 export const plotCount = (s: State): number => Object.keys(s.plots).length;
 export const ownedDevices = (s: State, type: DeviceType): number => s.devices.filter((d) => d.type === type).length;
@@ -25,8 +23,8 @@ export const ownedDevices = (s: State, type: DeviceType): number => s.devices.fi
 /** Sprinkler radius in tiles (circle grid): starts at 1, upgrades to 2, then 3. */
 export const sprinklerRadius = (s: State): number => Math.min(3, 1 + s.upgrades.sprinkler);
 
-/** Shovel dig cooldown in seconds based on Shovel upgrade level. */
-export const shovelSpeed = (s: State): number => [1.0, 0.65, 0.4, 0.25][s.upgrades.shovel] ?? 0.25;
+/** Shovel dig cooldown in seconds (slower at Lv 0 so upgrades matter). */
+export const shovelSpeed = (s: State): number => [2.4, 1.4, 0.75, 0.3][s.upgrades.shovel] ?? 0.3;
 
 /** Grid cells watered by placed sprinklers (circle grid using current sprinklerRadius). */
 export function coveredPlots(s: State): Set<string> {
@@ -68,23 +66,26 @@ export function fillCan(s: State): boolean {
 
 export const stallSize = (s: State): number => 8 + 4 * s.upgrades.shelf;
 
-/** Quantity of a specific seed currently held (if holding that seed pack). */
 export const heldSeedCount = (s: State, flower: number): number =>
   s.held.kind === 'seed' && s.held.flower === flower ? s.held.qty : 0;
+
+export const heldProductCount = (s: State, flower: number): number =>
+  s.held.kind === 'product' && s.held.flower === flower ? s.held.qty : 0;
 
 function hasAnySeed(s: State, flower: number): boolean {
   if (heldSeedCount(s, flower) > 0) return true;
   return s.drops.some((d) => d.kind === 'seed' && d.flower === flower && d.qty > 0);
 }
 
-/** Mint seed packs are free if the player has no seeds anywhere, no flowers, no crops, and can't afford one. */
+/** Mint seed packs are free if the player has no seeds, no products, no crops, and can't afford one. */
 export function seedPackCost(s: State, flower: number): number {
   if (flower === GRASS_FLOWER) return GRASS_SEED_PRICE;
   if (
     flower === 0 &&
     s.coins < FLOWERS[0].seed &&
     !hasAnySeed(s, 0) &&
-    total(s.crate) === 0 &&
+    s.held.kind !== 'product' &&
+    !s.drops.some((d) => d.kind === 'product') &&
     total(s.stall) === 0 &&
     !Object.values(s.plots).some(Boolean)
   ) {
@@ -95,13 +96,15 @@ export function seedPackCost(s: State, flower: number): number {
 
 function addGroundDrop(s: State, item: HeldItem, gx: number, gy: number): void {
   if (item.kind === 'hands') return;
-  if (item.kind === 'seed') {
-    const existing = s.drops.find((d) => d.kind === 'seed' && d.flower === item.flower && d.gx === gx && d.gy === gy);
+  if (item.kind === 'seed' || item.kind === 'product') {
+    const existing = s.drops.find(
+      (d) => d.kind === item.kind && d.flower === item.flower && d.gx === gx && d.gy === gy,
+    );
     if (existing) {
       existing.qty += item.qty;
       return;
     }
-    s.drops.push({ id: s.nextDropId++, kind: 'seed', flower: item.flower, qty: item.qty, gx, gy });
+    s.drops.push({ id: s.nextDropId++, kind: item.kind, flower: item.flower, qty: item.qty, gx, gy });
     return;
   }
   s.drops.push({ id: s.nextDropId++, kind: item.kind, qty: 1, gx, gy });
@@ -118,13 +121,11 @@ export function buySeed(s: State, flower: number): boolean {
   } else if (s.held.kind === 'seed' && s.held.flower === flower) {
     s.held.qty++;
   } else {
-    // Only 1 item can be held at a time; drop bought seed packs by the house door.
     addGroundDrop(s, { kind: 'seed', flower, qty: 1 }, 8, 4);
   }
   return true;
 }
 
-/** Drops the currently held item (tool or seed pack) onto the specified grid tile. */
 export function dropHeldItem(s: State, gx: number, gy: number): boolean {
   if (s.held.kind === 'hands') return false;
   addGroundDrop(s, s.held, gx, gy);
@@ -132,19 +133,19 @@ export function dropHeldItem(s: State, gx: number, gy: number): boolean {
   return true;
 }
 
-/** Picks up a ground item. If already holding a different item, swaps it onto the tile. */
+/** Picks up a ground item. Stacks matching seeds/products; otherwise swaps onto the tile. */
 export function pickUpDrop(s: State, id: number): boolean {
   const drop = s.drops.find((d) => d.id === id);
   if (!drop) return false;
   const prev = s.held;
   s.drops = s.drops.filter((d) => d.id !== id);
-  if (drop.kind === 'seed') {
+  if (drop.kind === 'seed' || drop.kind === 'product') {
     const flower = drop.flower ?? 0;
-    if (prev.kind === 'seed' && prev.flower === flower) {
-      s.held = { kind: 'seed', flower, qty: prev.qty + drop.qty };
+    if (prev.kind === drop.kind && prev.flower === flower) {
+      s.held = { kind: drop.kind, flower, qty: prev.qty + drop.qty };
     } else {
       if (prev.kind !== 'hands') addGroundDrop(s, prev, drop.gx, drop.gy);
-      s.held = { kind: 'seed', flower, qty: drop.qty };
+      s.held = { kind: drop.kind, flower, qty: drop.qty };
     }
   } else {
     if (prev.kind !== 'hands') addGroundDrop(s, prev, drop.gx, drop.gy);
@@ -178,7 +179,6 @@ export function salePrice(s: State, flower: number): number {
   return Math.round(FLOWERS[flower].sell * PRICES[s.price].mult * popular * saleBonus(s));
 }
 
-/** Takes one flower, oldest first. */
 function take(stock: Stock): boolean {
   if (stock[1] > 0) stock[1]--;
   else if (stock[0] > 0) stock[0]--;
@@ -197,8 +197,12 @@ export function plant(s: State, key: string): boolean {
   return true;
 }
 
-/** One action on a planted plot: weed, then harvest, then water (only if holding watering can). */
-export function tend(s: State, key: string, forceWater = false): GameEvent | null {
+/** Whether the player can pick up a ripe flower of type `flower` into their hands. */
+export const canPickProduct = (s: State, flower: number): boolean =>
+  s.held.kind === 'hands' || (s.held.kind === 'product' && s.held.flower === flower);
+
+/** One action on a planted plot: weed, harvest into hands (or stack same product), or water with held can. */
+export function tend(s: State, key: string, fromBot = false): GameEvent | null {
   const p = s.plots[key];
   if (s.phase !== 'day' || !p) return null;
   if (p.weed) {
@@ -206,14 +210,23 @@ export function tend(s: State, key: string, forceWater = false): GameEvent | nul
     return { type: 'weed' };
   }
   if (p.flower !== GRASS_FLOWER && p.progress >= 1) {
-    if (basketFull(s)) return null;
+    if (fromBot) {
+      if (total(s.stall) >= stallSize(s)) return null;
+      s.plots[key] = null;
+      s.stall[p.flower][0]++;
+      s.harvested[p.flower]++;
+      s.report.picked++;
+      return { type: 'harvest' };
+    }
+    if (!canPickProduct(s, p.flower)) return null;
     s.plots[key] = null;
-    s.crate[p.flower][0]++;
+    if (s.held.kind === 'product' && s.held.flower === p.flower) s.held.qty++;
+    else s.held = { kind: 'product', flower: p.flower, qty: 1 };
     s.harvested[p.flower]++;
     s.report.picked++;
     return { type: 'harvest' };
   }
-  if (!p.watered && (forceWater || s.held.kind === 'can')) {
+  if (!p.watered && !fromBot && s.held.kind === 'can') {
     if (s.water <= 0) return null;
     s.water--;
     p.watered = true;
@@ -234,35 +247,41 @@ export function waterAll(s: State): number {
   return n;
 }
 
-export function stockStall(s: State, flower: number): boolean {
+/** Places 1 held product onto the stall display. */
+export function stockHeldStall(s: State): boolean {
+  if (s.held.kind !== 'product' || s.held.qty <= 0) return false;
   if (total(s.stall) >= stallSize(s)) return false;
-  const from = s.crate[flower];
-  const age = from[1] > 0 ? 1 : 0;
-  if (from[age] <= 0) return false;
-  from[age]--;
-  s.stall[flower][age]++;
+  s.stall[s.held.flower][0]++;
+  s.held.qty--;
+  if (s.held.qty <= 0) s.held = { kind: 'hands' };
   return true;
 }
 
-/** Fills the stall, most valuable first. */
-export function stockAll(s: State): number {
+/** Places as many held products as fit onto the stall display. */
+export function stockAllHeld(s: State): number {
   let n = 0;
-  for (let i = FLOWERS.length - 1; i >= 0; i--) while (stockStall(s, i)) n++;
+  while (stockHeldStall(s)) n++;
   return n;
 }
 
+/** Takes 1 flower from the stall back into hands (only if hands are empty or holding same product). */
 export function unstock(s: State, flower: number): boolean {
+  if (!canPickProduct(s, flower)) return false;
   const from = s.stall[flower];
   const age = from[0] > 0 ? 0 : 1;
   if (from[age] <= 0) return false;
   from[age]--;
-  s.crate[flower][age]++;
+  if (s.held.kind === 'product' && s.held.flower === flower) s.held.qty++;
+  else s.held = { kind: 'product', flower, qty: 1 };
   return true;
 }
 
-export function quickSell(s: State, flower: number): number {
-  if (!take(s.crate[flower])) return 0;
-  const coins = FLOWERS[flower].sell;
+/** Quick-sells 1 held product for base value. */
+export function quickSellHeld(s: State): number {
+  if (s.held.kind !== 'product' || s.held.qty <= 0) return 0;
+  const coins = FLOWERS[s.held.flower].sell;
+  s.held.qty--;
+  if (s.held.qty <= 0) s.held = { kind: 'hands' };
   s.coins += coins;
   s.report.quick += coins;
   s.report.sold++;
@@ -286,7 +305,7 @@ export const orderPayout = (s: State, o: Order): number =>
   Math.round(o.items.reduce((n, i) => n + FLOWERS[i.flower].sell * i.qty, 0) * 1.35 * streakMultiplier(s.streak));
 
 export const haveForOrder = (s: State, flower: number): number =>
-  count(s.crate[flower]) + count(s.stall[flower]);
+  count(s.stall[flower]) + heldProductCount(s, flower);
 
 export const canFill = (s: State, o: Order): boolean =>
   o.items.every((i) => haveForOrder(s, i.flower) >= i.qty);
@@ -297,7 +316,10 @@ export function fillOrder(s: State, id: number): number {
   const coins = orderPayout(s, order);
   for (const item of order.items) {
     for (let n = 0; n < item.qty; n++) {
-      if (!take(s.stall[item.flower])) take(s.crate[item.flower]);
+      if (!take(s.stall[item.flower]) && s.held.kind === 'product' && s.held.flower === item.flower) {
+        s.held.qty--;
+        if (s.held.qty <= 0) s.held = { kind: 'hands' };
+      }
     }
   }
   s.orders = s.orders.filter((o) => o !== order);
@@ -335,7 +357,6 @@ export function buyUpgrade(s: State, id: UpgradeId): boolean {
   return true;
 }
 
-/** Picks tomorrow's weather and popular flower. */
 export function prepareMorning(s: State, rng: Rng): void {
   const roll = rng();
   const weather: Weather = s.day === 1 ? 'clear' : roll < 0.25 ? 'rain' : roll < 0.5 ? 'sun' : 'clear';
@@ -355,12 +376,10 @@ export function openShop(s: State): boolean {
 
 export function endDay(s: State): void {
   if (s.phase !== 'day') return;
-  for (const stocks of [s.crate, s.stall]) {
-    for (const stock of stocks) {
-      s.report.wilted += stock[1];
-      stock[1] = stock[0];
-      stock[0] = 0;
-    }
+  for (const stock of s.stall) {
+    s.report.wilted += stock[1];
+    stock[1] = stock[0];
+    stock[0] = 0;
   }
   s.report.fee = stallFee(s);
   s.coins -= s.report.fee;

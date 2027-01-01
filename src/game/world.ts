@@ -194,8 +194,10 @@ export function prompt(s: State, t: Target | null, canDig: boolean): Prompt | nu
   if (t.kind === 'drop') {
     const d = s.drops.find((x) => x.id === t.id);
     if (!d) return p('Pick up');
-    const name = d.kind === 'shovel' ? 'Shovel' : d.kind === 'can' ? 'Can' : (d.flower === GRASS_FLOWER ? 'Grass' : FLOWERS[d.flower ?? 0].name.split(' ').pop());
-    return p(`Pick up ${name}`);
+    if (d.kind === 'shovel') return p('Pick up Shovel');
+    if (d.kind === 'can') return p('Pick up Can');
+    const name = d.flower === GRASS_FLOWER ? 'Grass' : FLOWERS[d.flower ?? 0].name.split(' ').pop();
+    return p(`Pick up ${name}${d.kind === 'product' ? '' : ' seed'}`);
   }
   if (t.kind === 'water') {
     if (s.held.kind !== 'can') return p('Equip can', false);
@@ -219,7 +221,7 @@ export function prompt(s: State, t: Target | null, canDig: boolean): Prompt | nu
     if (!plant.watered) return s.held.kind === 'can' ? (s.water > 0 ? p('Water') : p('Can is empty', false)) : p('Hold can', false);
     return p(`Grass ${Math.floor(plant.progress * 100)}%`, false);
   }
-  if (plant.progress >= 1) return R.basketFull(s) ? p('Inventory full', false) : p('Harvest');
+  if (plant.progress >= 1) return R.canPickProduct(s, plant.flower) ? p('Pick up') : p('Empty hands first', false);
   if (!plant.watered) {
     if (s.held.kind !== 'can') return p('Hold can', false);
     return s.water > 0 ? p('Water') : p('Can is empty', false);
@@ -241,7 +243,7 @@ export function moveHelper(s: State, helper: Helper, dt: number): string | null 
   if (helper.key === null || !ripe(helper.key)) {
     const far = (key: string) => Math.hypot(at(key).x - helper.x, at(key).y - helper.y);
     const open = Object.keys(s.plots).filter(ripe);
-    helper.key = open.length && !R.basketFull(s) ? open.reduce((a, b) => (far(a) <= far(b) ? a : b)) : null;
+    helper.key = open.length && R.total(s.stall) < R.stallSize(s) ? open.reduce((a, b) => (far(a) <= far(b) ? a : b)) : null;
   }
   const goal = helper.key === null ? HELPER_HOME : at(helper.key);
   const distance = Math.hypot(goal.x - helper.x, goal.y - helper.y);

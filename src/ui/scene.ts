@@ -172,6 +172,14 @@ function groundDrops(ctx: Ctx, s: State, time: number): void {
       box(ctx, '#9fb3d9', x + 7, y + 3, 2, 2);
       box(ctx, '#9fb3d9', x + 2, y + 1, 4, 2);
       box(ctx, '#bfeeff', x + 8, y + 2, 1, 1);
+    } else if (d.kind === 'product') {
+      // Harvested flower lying on the grass.
+      flower(ctx, d.flower ?? 0, 3, d.gx * TILE + TILE / 2, d.gy * TILE + 12 + bob);
+      if (d.qty > 1) {
+        ctx.font = '7px "Pixelify Sans", monospace';
+        ctx.fillStyle = '#fff8ec';
+        ctx.fillText(String(d.qty), x + 9, y + 10);
+      }
     } else {
       // Pixel seed pack.
       box(ctx, '#3a2233', x, y, 10, 10);
@@ -384,9 +392,9 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
   const look: Look = {
     ...GARDENER,
     boots: ['#4a2c1c', '#3fa37a', '#ffb000'][s.upgrades.boots],
-    pack: s.upgrades.basket,
     can: scene.holdingCan ? ['#9fb3d9', '#3fa37a', '#49b8ff', '#ffd95c'][s.upgrades.can] : undefined,
     shears: s.upgrades.clip > 0,
+    raincoat: s.weather === 'rain' && s.upgrades.raincoat > 0,
   };
   const me = () => person(ctx, look, player.x, player.y, scene.facing, frame);
   if (player.y < STALL.y + STALL.h) {

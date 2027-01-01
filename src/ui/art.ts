@@ -39,7 +39,7 @@ const LEGS = [
 
 export type Facing = 'down' | 'up' | 'left' | 'right';
 
-export interface Look { shirt: string; hair: string; hat?: string; boots?: string; pack?: number; can?: string; shears?: boolean }
+export interface Look { shirt: string; hair: string; hat?: string; boots?: string; pack?: number; can?: string; shears?: boolean; raincoat?: boolean }
 
 export const GARDENER: Look = { shirt: '#e0566f', hair: '#6b3f22', hat: '#f2c14e' };
 export const customerLook = (n: number): Look => ({
@@ -51,8 +51,16 @@ export const customerLook = (n: number): Look => ({
 export function person(ctx: Ctx, look: Look, x: number, y: number, facing: Facing, frame: number): void {
   const view = facing === 'left' || facing === 'right' ? 'side' : facing;
   const palette: Palette = {
-    k: look.hat ? '#8a5a1f' : look.hair, t: look.hat ?? look.hair, h: look.hair, s: '#f4c39a', S: '#d99a72',
-    e: '#2a1b2e', c: look.shirt, A: look.hat ? '#3f6fb5' : '#ffffff55', p: '#3b3f6b', b: look.boots ?? '#4a2c1c',
+    k: look.raincoat ? '#c89a1e' : (look.hat ? '#8a5a1f' : look.hair),
+    t: look.raincoat ? '#ffd95c' : (look.hat ?? look.hair),
+    h: look.raincoat ? '#e5b832' : look.hair,
+    s: '#f4c39a',
+    S: '#d99a72',
+    e: '#2a1b2e',
+    c: look.raincoat ? '#ffd95c' : look.shirt,
+    A: look.raincoat ? '#ffe88a' : (look.hat ? '#3f6fb5' : '#ffffff55'),
+    p: look.raincoat ? '#c89a1e' : '#3b3f6b',
+    b: look.boots ?? '#4a2c1c',
   };
   ctx.fillStyle = '#0003';
   ctx.fillRect(Math.round(x) - 5, Math.round(y) - 1, 10, 2);

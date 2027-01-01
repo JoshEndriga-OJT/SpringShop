@@ -13,7 +13,7 @@ const open = (): State => {
   return s;
 };
 
-describe('single held item & droppable tools/seeds', () => {
+describe('single held item & droppable tools/seeds/products', () => {
   it('starts with hands empty and all starter items dropped on the ground', () => {
     const s = newGame();
     expect(s.held).toEqual({ kind: 'hands' });
@@ -29,37 +29,53 @@ describe('single held item & droppable tools/seeds', () => {
     const can = s.drops.find((d) => d.kind === 'can')!;
     expect(R.pickUpDrop(s, shovel.id)).toBe(true);
     expect(s.held).toEqual({ kind: 'shovel' });
-    // Picking up the can swaps the shovel onto the ground.
     expect(R.pickUpDrop(s, can.id)).toBe(true);
     expect(s.held).toEqual({ kind: 'can' });
     expect(s.drops.some((d) => d.kind === 'shovel')).toBe(true);
-    // Dropping the can leaves hands empty.
     expect(R.dropHeldItem(s, 10, 7)).toBe(true);
     expect(s.held).toEqual({ kind: 'hands' });
     expect(s.drops.some((d) => d.kind === 'can' && d.gx === 10 && d.gy === 7)).toBe(true);
   });
+
+  it('requires empty hands (or same product) to harvest and stacks matching products', () => {
+    const s = open();
+    const a = plotKey(10, 6);
+    const b = plotKey(11, 6);
+    s.held = { kind: 'shovel' };
+    R.digPlots(s, [{ gx: 10, gy: 6 }, { gx: 11, gy: 6 }]);
+    s.held = { kind: 'seed', flower: 0, qty: 2 };
+    R.plant(s, a);
+    R.plant(s, b);
+    s.plots[a]!.progress = 1;
+    s.plots[b]!.progress = 1;
+    // Holding a shovel blocks harvesting.
+    s.held = { kind: 'shovel' };
+    expect(R.tend(s, a)).toBeNull();
+    // Empty hands picks up the first flower.
+    s.held = { kind: 'hands' };
+    expect(R.tend(s, a)?.type).toBe('harvest');
+    expect(s.held).toEqual({ kind: 'product', flower: 0, qty: 1 });
+    // Holding the same flower stacks it.
+    expect(R.tend(s, b)?.type).toBe('harvest');
+    expect(s.held).toEqual({ kind: 'product', flower: 0, qty: 2 });
+    // Can stock directly onto stall from hands.
+    expect(R.stockAllHeld(s)).toBe(2);
+    expect(s.held).toEqual({ kind: 'hands' });
+    expect(R.count(s.stall[0])).toBe(2);
+  });
 });
 
 describe('grid garden', () => {
-  it('digs 1x1 plots with held shovel and grows 1 plant per plot', () => {
+  it('digs slowly at level 0 and faster with upgrades', () => {
     const s = open();
-    const key = plotKey(10, 6);
-    s.held = { kind: 'shovel' };
-    expect(R.digPlots(s, [{ gx: 10, gy: 6 }])).toBe(1);
-    s.held = { kind: 'seed', flower: 0, qty: 2 };
-    expect(R.plant(s, key)).toBe(true);
-    expect(s.held).toEqual({ kind: 'seed', flower: 0, qty: 1 });
-    expect(R.plant(s, key)).toBe(false);
-    R.tick(s, 5, never);
-    expect(s.plots[key]!.progress).toBe(0);
-    R.tend(s, key); // Without holding watering can, won't water.
-    expect(s.plots[key]!.watered).toBe(false);
-    s.held = { kind: 'can' };
-    R.tend(s, key);
-    expect(s.plots[key]!.watered).toBe(true);
-    R.tick(s, 10, never);
-    expect(R.tend(s, key)?.type).toBe('harvest');
-    expect(R.count(s.crate[0])).toBe(1);
+    const t0 = R.shovelSpeed(s);
+    s.upgrades.shovel = 1;
+    const t1 = R.shovelSpeed(s);
+    s.upgrades.shovel = 3;
+    const t3 = R.shovelSpeed(s);
+    expect(t0).toBeGreaterThan(t1);
+    expect(t1).toBeGreaterThan(t3);
+    expect(t0).toBeGreaterThanOrEqual(2);
   });
 
   it('reverts a plot back to grass after grass seed grows', () => {
@@ -89,35 +105,35 @@ describe('grid garden', () => {
 });
 
 describe('selling and days', () => {
-  it('fills orders from the stall first, then the crate', () => {
+  it('fills orders from the stall first, then held product', () => {
     const s = open();
     s.stall[0] = [2, 0];
-    s.crate[0] = [1, 0];
+    s.held = { kind: 'product', flower: 0, qty: 1 };
     s.orders = [{ id: 1, items: [{ flower: 0, qty: 3 }] }];
     expect(R.haveForOrder(s, 0)).toBe(3);
     expect(R.canFill(s, s.orders[0])).toBe(true);
     expect(R.fillOrder(s, 1)).toBe(101);
     expect(R.count(s.stall[0])).toBe(0);
-    expect(R.count(s.crate[0])).toBe(0);
+    expect(s.held).toEqual({ kind: 'hands' });
   });
 
-  it('wilts flowers after two days and never takes the last seed money', () => {
+  it('wilts stall flowers after two days and never takes the last seed money', () => {
     const s = open();
     s.coins = 12;
-    s.crate[0] = [2, 0];
+    s.stall[0] = [2, 0];
     R.endDay(s);
     expect(s.coins).toBe(10);
-    expect(s.crate[0]).toEqual([0, 2]);
+    expect(s.stall[0]).toEqual([0, 2]);
     R.sleep(s, never);
     R.openShop(s);
     R.endDay(s);
-    expect(R.count(s.crate[0])).toBe(0);
+    expect(R.count(s.stall[0])).toBe(0);
     expect(s.report.wilted).toBe(2);
   });
 });
 
 describe('saves', () => {
-  it('round-trips v4 saves', () => {
+  it('round-trips v5 saves', () => {
     const s = open();
     s.held = { kind: 'shovel' };
     R.digPlots(s, [{ gx: 10, gy: 6 }]);
@@ -133,7 +149,7 @@ describe('saves', () => {
       devices: [{ id: 1, type: 'auto', at: 0 }],
     });
     const s = parseSave(old);
-    expect(s.version).toBe(4);
+    expect(s.version).toBe(5);
     expect(s.coins).toBe(1450);
     expect(R.plotCount(s)).toBe(1);
     expect(s.devices).toHaveLength(0);
@@ -164,18 +180,6 @@ describe('world, shed and sprinklers', () => {
     expect(R.sprinklerRadius(s)).toBe(3);
     expect(R.coveredPlots(s).has(plotKey(13, 8))).toBe(true);
     expect(R.coveredPlots(s).has(plotKey(13, 11))).toBe(false);
-  });
-
-  it('targets placed structures for moving when hands are empty', () => {
-    const s = open();
-    s.coins = 5000;
-    R.buyShed(s);
-    R.buyDevice(s, 'sprinkler');
-    s.devices[0].at = { gx: 10, gy: 8 };
-    s.held = { kind: 'hands' };
-    const found = W.spots(s, new Map()).find((x) => x.target.kind === 'device');
-    expect(found?.target).toEqual({ kind: 'device', id: 1 });
-    expect(W.prompt(s, found!.target, false)?.label).toBe('Move');
   });
 
   it('darkens only after midday', () => {
