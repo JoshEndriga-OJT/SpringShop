@@ -1,8 +1,8 @@
-import { DAY_SECONDS } from '../game/data';
+import { DAY_SECONDS, type DeviceType } from '../game/data';
 import * as R from '../game/rules';
 import type { State } from '../game/state';
-import { BEDS, FOUNTAIN, POND, SHED, SPOTS, STALL, TREES, WORLD, type Helper, type Point, type Rect, type Target } from '../game/world';
-import { customerLook, flower, GARDENER, HELPER, HELPER_COLORS, person, sprite, type Facing } from './art';
+import { BEDS, FOUNTAIN, HOUSE, POND, SPOTS, STALL, TREES, WORLD, type Helper, type Point, type Rect, type Target } from '../game/world';
+import { customerLook, flower, GARDENER, HELPER, HELPER_COLORS, person, sprite, type Facing, type Look } from './art';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -17,6 +17,9 @@ export interface Scene {
   helper: Helper;
   walkers: Walker[];
   slots: Map<number, number>;
+  /** Equipment being placed: where it would land, and plots it may go on. */
+  ghost: { type: DeviceType; x: number; y: number; ok: boolean } | null;
+  plotMarks: Rect[];
 }
 
 export const WALK_SECONDS = 4;
@@ -88,8 +91,52 @@ function trees(ctx: Ctx, behind: boolean, playerY: number): void {
   }
 }
 
-function shed(ctx: Ctx): void {
-  const { x, y, w, h } = SHED;
+function device(ctx: Ctx, type: DeviceType, x: number, y: number, time: number): void {
+  const drop = Math.floor(time * 6) % 3;
+  if (type === 'auto') {
+    box(ctx, '#3a2233', x - 3, y - 9, 6, 10);
+    box(ctx, '#9fb3d9', x - 2, y - 8, 4, 8);
+    box(ctx, '#49b8ff', x - 2, y - 11, 4, 3);
+    box(ctx, '#bfeeff', x + 3, y - 10 + drop, 1, 2);
+  } else if (type === 'sprinkler') {
+    box(ctx, '#3a2233', x - 5, y - 3, 10, 4);
+    box(ctx, '#e0566f', x - 4, y - 2, 8, 2);
+    box(ctx, '#dfe6f5', x - 1, y - 8, 2, 6);
+    for (const side of [-1, 1]) {
+      box(ctx, '#bfeeff', x + side * (4 + drop * 2), y - 9 + drop, 2, 2);
+      box(ctx, '#bfeeff', x + side * (2 + drop), y - 11 + drop, 1, 2);
+    }
+  } else if (type === 'well') {
+    box(ctx, '#3a2233', x - 9, y - 10, 18, 11);
+    box(ctx, '#a9a3b5', x - 8, y - 9, 16, 9);
+    box(ctx, '#49b8ff', x - 5, y - 9, 10, 3);
+    for (const dx of [-7, 6]) box(ctx, '#7b4f2a', x + dx, y - 20, 2, 11);
+    box(ctx, '#d0484f', x - 10, y - 24, 20, 5);
+  } else {
+    box(ctx, '#3a2233', x - 8, y - 5, 16, 6);
+    box(ctx, '#8d99b5', x - 7, y - 4, 14, 4);
+    box(ctx, '#3fa37a', x - 3, y - 17, 6, 13);
+    box(ctx, '#3fa37a', x + 3, y - 14, 6, 3);
+    box(ctx, '#3a2233', x - 8, y - 19, 9, 3);
+    box(ctx, '#bfeeff', x + 7, y - 11 + drop, 2, 2);
+  }
+}
+
+/** Where a plot device stands: the middle of the plot's front edge. */
+const onBed = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h + 1 });
+
+function devices(ctx: Ctx, s: State, time: number): void {
+  for (const d of s.devices) {
+    if (d.at === null) continue;
+    const at = typeof d.at === 'number' ? onBed(BEDS[d.at]) : d.at;
+    device(ctx, d.type, at.x, at.y, time);
+  }
+}
+
+function house(ctx: Ctx): void {
+  const { x, y, w, h } = HOUSE;
+  box(ctx, '#3a2233', x + 34, y - 18, 8, 12);
+  box(ctx, '#a9a3b5', x + 35, y - 17, 6, 11);
   box(ctx, '#3a2233', x - 1, y - 9, w + 2, h + 10);
   box(ctx, '#b8714a', x, y + 8, w, h - 8);
   box(ctx, '#d0484f', x, y - 8, w, 16);
@@ -98,6 +145,8 @@ function shed(ctx: Ctx): void {
   box(ctx, '#f2c14e', x + 27, y + 24, 2, 2);
   box(ctx, '#9fe0ff', x + 5, y + 14, 8, 8);
   box(ctx, '#9fe0ff', x + 35, y + 14, 8, 8);
+  // Doormat shows where to walk in.
+  box(ctx, '#c98b4f', x + 16, y + h + 1, 16, 4);
 }
 
 function bed(ctx: Ctx, r: Rect, wet: boolean): void {
@@ -112,6 +161,8 @@ function beds(ctx: Ctx, s: State, time: number): void {
     if (i >= s.beds.length) return;
     const p = s.beds[i];
     bed(ctx, r, !!p?.watered);
+    // Rich Soil: one dot on the plot's frame per level.
+    for (let n = 0; n < s.upgrades.soil; n++) box(ctx, '#fff7a8', r.x + 2 + n * 5, r.y, 2, 2);
     if (!p) return;
     const stage = p.progress >= 1 ? 3 : p.progress >= 0.55 ? 2 : p.progress >= 0.2 ? 1 : 0;
     const sway = stage === 3 ? Math.round(Math.sin(time * 3 + i)) : 0;
@@ -141,12 +192,25 @@ function stall(ctx: Ctx, s: State): void {
   });
 }
 
-function awning(ctx: Ctx, level: number): void {
-  const color = ['#e8506e', '#f0923a', '#27a98e', '#7d69e0'][level];
+function awning(ctx: Ctx, s: State): void {
+  const color = ['#e8506e', '#f0923a', '#27a98e', '#7d69e0'][s.upgrades.awning];
   const { x, y, w } = STALL;
   // Posts sit at the sides so the counter stays visible.
   box(ctx, '#6b4226', x - 3, y - 14, 3, 32);
   box(ctx, '#6b4226', x + w, y - 14, 3, 32);
+  // Side shelves for Bigger Shelf, bows for Gift Ribbons.
+  for (let n = 0; n < s.upgrades.shelf; n++) {
+    for (const left of [x - 13, x + w + 3]) {
+      box(ctx, '#c98b4f', left, y + 14 - n * 7, 10, 2);
+      box(ctx, '#ff8fb1', left + 3, y + 11 - n * 7, 3, 3);
+    }
+  }
+  for (let n = 0; n < s.upgrades.ribbon; n++) {
+    for (const left of [x - 5, x + w - 2]) {
+      box(ctx, '#ffd95c', left, y - 6 + n * 8, 7, 3);
+      box(ctx, '#e8506e', left + 2, y - 5 + n * 8, 3, 5);
+    }
+  }
   for (let i = 0; i < 10; i++) {
     const stripe = i % 2 ? '#fff1dc' : color;
     box(ctx, stripe, x - 4 + i * 8, y - 22, 8, 8);
@@ -220,19 +284,31 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
   ground(ctx);
   scenery(ctx, time);
   decor(ctx, s, time);
-  shed(ctx);
+  house(ctx);
   beds(ctx, s, time);
+  devices(ctx, s, time);
+  for (const r of scene.plotMarks) {
+    box(ctx, '#8dffab', r.x, r.y - 2, r.w, 1);
+    box(ctx, '#8dffab', r.x, r.y + r.h + 3, r.w, 1);
+  }
   stall(ctx, s);
 
   trees(ctx, true, player.y);
   const frame = scene.moving ? 1 + (Math.floor(time * 7) % 2) : 0;
-  const me = () => person(ctx, GARDENER, player.x, player.y, scene.facing, frame);
+  const look: Look = {
+    ...GARDENER,
+    boots: ['#4a2c1c', '#3fa37a', '#ffb000'][s.upgrades.boots],
+    pack: s.upgrades.basket,
+    can: ['#9fb3d9', '#3fa37a', '#49b8ff', '#ffd95c'][s.upgrades.can],
+    shears: s.upgrades.clip > 0,
+  };
+  const me = () => person(ctx, look, player.x, player.y, scene.facing, frame);
   // Draw order follows depth: the awning covers the gardener only when they stand behind the stall.
   if (player.y < STALL.y + STALL.h) {
     me();
-    awning(ctx, s.upgrades.awning);
+    awning(ctx, s);
   } else {
-    awning(ctx, s.upgrades.awning);
+    awning(ctx, s);
     me();
   }
 
@@ -257,6 +333,13 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
     }
   }
 
+  const ghost = scene.ghost;
+  if (ghost) {
+    ctx.globalAlpha = 0.6;
+    device(ctx, ghost.type, ghost.x, ghost.y, time);
+    ctx.globalAlpha = 1;
+    box(ctx, ghost.ok ? '#8dffab' : '#ff5f6d', ghost.x - 8, ghost.y + 2, 16, 2);
+  }
   if (highlight) outline(ctx, highlight, time);
 
   if (s.weather === 'rain') {

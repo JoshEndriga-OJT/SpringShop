@@ -39,7 +39,7 @@ const LEGS = [
 
 export type Facing = 'down' | 'up' | 'left' | 'right';
 
-export interface Look { shirt: string; hair: string; hat?: string }
+export interface Look { shirt: string; hair: string; hat?: string; boots?: string; pack?: number; can?: string; shears?: boolean }
 
 export const GARDENER: Look = { shirt: '#e0566f', hair: '#6b3f22', hat: '#f2c14e' };
 export const customerLook = (n: number): Look => ({
@@ -52,11 +52,34 @@ export function person(ctx: Ctx, look: Look, x: number, y: number, facing: Facin
   const view = facing === 'left' || facing === 'right' ? 'side' : facing;
   const palette: Palette = {
     k: look.hat ? '#8a5a1f' : look.hair, t: look.hat ?? look.hair, h: look.hair, s: '#f4c39a', S: '#d99a72',
-    e: '#2a1b2e', c: look.shirt, A: look.hat ? '#3f6fb5' : '#ffffff55', p: '#3b3f6b', b: '#4a2c1c',
+    e: '#2a1b2e', c: look.shirt, A: look.hat ? '#3f6fb5' : '#ffffff55', p: '#3b3f6b', b: look.boots ?? '#4a2c1c',
   };
   ctx.fillStyle = '#0003';
   ctx.fillRect(Math.round(x) - 5, Math.round(y) - 1, 10, 2);
   sprite(ctx, [...BODY[view], ...LEGS[frame]], palette, x - 6, y - 15, facing === 'left');
+  gear(ctx, look, Math.round(x), Math.round(y), facing);
+}
+
+/** Bought gear shows on the gardener: a backpack, a watering can and shears. */
+function gear(ctx: Ctx, look: Look, x: number, y: number, facing: Facing): void {
+  const fill = (color: string, left: number, top: number, w: number, h: number) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(left, top, w, h);
+  };
+  const side = facing === 'left' ? -1 : 1;
+  if (look.pack && facing !== 'down') {
+    const size = 4 + look.pack;
+    const left = facing === 'up' ? x - Math.ceil(size / 2) : x - side * 4 - (side > 0 ? size - 2 : 2);
+    fill('#3a2233', left - 1, y - 8, size + 2, size + 1);
+    fill('#b5793c', left, y - 7, size, size - 1);
+  }
+  if (look.can) {
+    const left = x + side * 5 - (side > 0 ? 0 : 4);
+    fill(look.can, left, y - 5, 4, 4);
+    fill(look.can, left + (side > 0 ? 4 : -2), y - 5, 2, 1);
+    fill('#3a2233', left + 1, y - 6, 2, 1);
+  }
+  if (look.shears && facing !== 'up') fill('#dfe6f5', x - side * 3, y - 4, 2, 2);
 }
 
 export const HELPER = [

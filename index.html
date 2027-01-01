@@ -21,24 +21,26 @@
       <button class="btn ghost wide" data-act="export">Export save</button>
       <button class="btn ghost wide" data-act="import">Import save</button>
       <input type="file" id="import" accept="application/json,.json" hidden />
-      <p class="keys">Move: joystick, WASD, arrows or left stick<br />Interact: button, E, Space or A<br />Seeds: button, Q / R or bumpers<br />Inventory: button, I or Y</p>
+      <p class="keys">Move: joystick, WASD, arrows or left stick<br />Interact: button, E, Space or A<br />Seeds: button, Q / R or bumpers<br />Inventory: button, I or Y<br />Move equipment: button, M or X</p>
     </section>
 
     <div id="game" hidden>
       <header>
         <span id="coins"></span>
         <span id="status"></span>
+        <span id="dial" role="img" aria-label="Time of day"><i><b>☀</b><b>☾</b></i></span>
         <span class="spacer"></span>
         <button class="icon" data-act="burger" aria-label="Menu">☰</button>
       </header>
-      <div id="clock"><i></i></div>
       <div id="stage">
         <canvas id="world" aria-label="Your garden and flower stall"></canvas>
         <p id="hint" role="status"></p>
         <div id="orderlist"></div>
         <div id="stick" aria-hidden="true"><i id="knob"></i></div>
+        <span id="can"></span>
         <button id="bag" data-act="bag" aria-label="Open inventory"></button>
         <div id="actions">
+          <button id="move" hidden></button>
           <button id="seed" aria-label="Change seed"></button>
           <button id="interact"></button>
         </div>

@@ -1,4 +1,4 @@
-import { FLOWERS, START_BEDS, START_COINS, UPGRADE_IDS, type PriceLevel, type UpgradeId, type Weather } from './data';
+import { FLOWERS, START_BEDS, START_COINS, UPGRADE_IDS, type DeviceType, type PriceLevel, type UpgradeId, type Weather } from './data';
 
 export interface Plant {
   flower: number;
@@ -27,8 +27,18 @@ export interface DayReport {
   fee: number;
 }
 
+/** `at` is a plot number, a ground position, or null while it is in the inventory. */
+export interface Device {
+  id: number;
+  type: DeviceType;
+  at: number | { x: number; y: number } | null;
+}
+
 export interface State {
-  version: 1;
+  version: 2;
+  water: number;
+  devices: Device[];
+  nextDeviceId: number;
   coins: number;
   day: number;
   phase: 'morning' | 'day' | 'evening';
@@ -62,7 +72,10 @@ export const emptyReport = (): DayReport => ({ sales: 0, orders: 0, quick: 0, so
 
 export function newGame(): State {
   return {
-    version: 1,
+    version: 2,
+    water: 4,
+    devices: [],
+    nextDeviceId: 1,
     coins: START_COINS,
     day: 1,
     phase: 'morning',

@@ -32,7 +32,7 @@ export const FLOWERS: readonly Flower[] = [
 export const BED_PRICES = [100, 220, 450, 850, 1500, 2600, 4200, 6500];
 
 export type UpgradeId =
-  | 'soil' | 'clip' | 'mist' | 'bot' | 'boots' | 'basket'
+  | 'soil' | 'clip' | 'can' | 'bot' | 'boots' | 'basket'
   | 'shelf' | 'awning' | 'ribbon'
   | 'pots' | 'lantern' | 'gnome' | 'fountain';
 
@@ -46,7 +46,7 @@ export interface Upgrade {
 export const UPGRADES: Record<UpgradeId, Upgrade> = {
   soil: { name: 'Rich Soil', info: '10% shorter grow time per level', group: 'Gear', prices: [200, 600, 1800, 4500] },
   clip: { name: 'Quick Tools', info: 'Garden actions are twice as fast', group: 'Gear', prices: [500] },
-  mist: { name: 'Auto-Mist', info: 'Waters new plants after 2 seconds', group: 'Gear', prices: [1200] },
+  can: { name: 'Bigger Can', info: '+4 waterings per fill', group: 'Gear', prices: [100, 400, 1200] },
   bot: { name: 'Harvester Bot', info: 'A helper that walks over and picks ripe flowers', group: 'Gear', prices: [5000] },
   boots: { name: 'Trail Boots', info: 'Walk 15% faster per level', group: 'Gear', prices: [250, 1200] },
   basket: { name: 'Bigger Inventory', info: 'Carry 8 more flowers per level', group: 'Gear', prices: [150, 600, 2000] },
@@ -93,3 +93,12 @@ export const AWARDS: readonly Award[] = [
   { id: 'all', name: 'Botanist', goal: 'Unlock all 10 flowers', reward: 2000 },
   { id: 'master', name: 'Master Gardener', goal: 'All flowers, beds and gear', reward: 5000 },
 ];
+
+export type DeviceType = 'auto' | 'sprinkler' | 'well' | 'pump';
+export const DEVICES: Record<DeviceType, { name: string; info: string; price: number; max: number; onPlot: boolean }> = {
+  auto: { name: 'Auto-Water', info: 'Waters the one plot you put it on', price: 150, max: 12, onPlot: true },
+  sprinkler: { name: 'Sprinkler', info: 'Waters its plot and the plots beside it', price: 900, max: 4, onPlot: true },
+  well: { name: 'Well', info: 'Fill your can wherever you place it', price: 400, max: 1, onPlot: false },
+  pump: { name: 'Water Pump', info: 'Fills your can as you walk past', price: 1800, max: 1, onPlot: false },
+};
+export const DEVICE_TYPES = Object.keys(DEVICES) as DeviceType[];

@@ -144,3 +144,68 @@ describe('world', () => {
     expect(reached).toBe(2);
   });
 });
+
+describe('water and equipment', () => {
+  const dry = (s: State, i: number) => {
+    R.plant(s, i, 0);
+    return s.beds[i]!;
+  };
+
+  it('uses can charges and refills', () => {
+    const s = open();
+    s.coins = 999;
+    s.water = 1;
+    const a = dry(s, 0);
+    const b = dry(s, 1);
+    R.tend(s, 0);
+    expect(a.watered).toBe(true);
+    expect(R.tend(s, 1)).toBeNull();
+    expect(b.watered).toBe(false);
+    expect(R.fillCan(s)).toBe(true);
+    expect(s.water).toBe(4);
+  });
+
+  it('waters one plot with auto-water and neighbours with a sprinkler', () => {
+    const s = open();
+    s.coins = 9999;
+    s.beds = Array(12).fill(null);
+    R.buyDevice(s, 'auto');
+    R.buyDevice(s, 'sprinkler');
+    expect(R.placeOnPlot(s, 1, 11)).toBe(true);
+    expect(R.placeOnPlot(s, 2, 11)).toBe(false);
+    expect([...R.coveredPlots(s)]).toEqual([11]);
+    R.placeOnPlot(s, 2, 4);
+    const near = dry(s, 3);
+    const far = dry(s, 0);
+    R.tick(s, 1, never);
+    expect(near.watered).toBe(true);
+    expect(far.watered).toBe(false);
+  });
+
+  it('keeps wells off plots and buildings', () => {
+    const s = open();
+    s.coins = 999;
+    R.buyDevice(s, 'well');
+    expect(R.buyDevice(s, 'well')).toBe(false);
+    expect(W.canPlaceGround(s, 1, { x: W.BEDS[0].x + 5, y: W.BEDS[0].y + 8 })).toBe(false);
+    expect(W.canPlaceGround(s, 1, { x: W.HOUSE.x + 10, y: W.HOUSE.y + 20 })).toBe(false);
+    expect(W.canPlaceGround(s, 1, { x: 100, y: 130 })).toBe(true);
+  });
+
+  it('upgrades an old save once and refunds Auto-Mist', () => {
+    const old = JSON.stringify({ version: 1, beds: [], coins: 100, upgrades: { mist: 1 } });
+    const s = parseSave(old);
+    expect(s.coins).toBe(1300);
+    expect(s.version).toBe(2);
+    expect(parseSave(JSON.stringify(s)).coins).toBe(1300);
+  });
+});
+
+it('a placed well or pump is in reach from where it was set down', () => {
+  const me = { x: 100, y: 150 };
+  for (const facing of [{ x: 0, y: 1 }, { x: 0, y: -1 }, { x: -1, y: 0 }, { x: 1, y: 0 }]) {
+    const spot = W.ghostSpot(me, facing);
+    const target = W.nearest(me, facing, [{ target: { kind: 'water', id: 1 }, rect: W.deviceRect(spot) }]);
+    expect(target).toEqual({ kind: 'water', id: 1 });
+  }
+});

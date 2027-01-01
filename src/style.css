@@ -27,8 +27,11 @@ small { display: block; color: #d3c6e8; font-size: 13px; }
 header { display: flex; align-items: center; gap: 8px; padding: 8px; border-bottom: 3px solid #8b76b8; }
 .spacer { flex: 1; }
 .icon { background: #3d2b57; border: 2px solid #8b76b8; border-radius: 4px; width: 38px; height: 38px; }
-#clock { height: 6px; background: #3d2b57; }
-#clock i { display: block; height: 100%; background: #ffd95c; }
+#dial { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #fff8ec; overflow: hidden; flex: none; position: relative; }
+#dial i { position: absolute; inset: 0; background: linear-gradient(#7cc8ff 50%, #2b2466 50%); }
+#dial b { position: absolute; left: 0; right: 0; text-align: center; font-size: 12px; line-height: 13px; }
+#dial b:first-child { top: 1px; color: #ffd95c; }
+#dial b:last-child { bottom: 1px; color: #fff8ec; transform: rotate(180deg); }
 #stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 #world { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; touch-action: none; }
 #hint { position: absolute; bottom: 160px; left: 8px; right: 8px; margin: 0; padding: 6px 10px; text-align: center; background: #2a1b3dee; border: 2px solid #8fe3ff; border-radius: 4px; pointer-events: none; }
@@ -71,3 +74,7 @@ table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { padding: 4px 3px; border-bottom: 2px solid #ffffff1a; text-align: center; }
 tbody th { text-align: left; font-weight: 400; }
 tbody th .flower { width: 22px; height: 26px; margin-right: 4px; }
+#can { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 66px); background: #2a1b3dee; padding: 0 8px; border-radius: 4px; white-space: nowrap; font-size: 13px; pointer-events: none; }
+#move { background: #3d2b57ee; border: 3px solid #fff8ec; border-radius: 4px; padding: 4px 10px; font-size: 14px; touch-action: none; }
+.tabs { display: flex; gap: 6px; justify-content: center; position: sticky; top: 0; background: #2a1b3d; padding: 4px 0; }
+.tabs .btn { padding: 4px 8px; font-size: 14px; }

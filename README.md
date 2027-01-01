@@ -19,6 +19,8 @@ Walk your gardener around the plots, stall and shed, and press **Interact** when
 
 Open your inventory with the bottom button, I or Y. Active orders are listed at the top left, and the light fades from day to dusk.
 
+**Water:** your can holds a few waterings. Fill it at the pond, or buy a well or pump and put it closer. Auto-Water and Sprinklers water plots for you. Buy them at the house, then place them from your inventory. Move them with **Move** (M / X).
+
 Flowers wilt after two days. The day pauses when the tab is hidden or a panel is open.
 
 ## Develop

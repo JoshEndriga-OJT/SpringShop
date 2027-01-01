@@ -1,8 +1,8 @@
 import {
-  AWARDS, BED_PRICES, DAY_SECONDS, FLOWERS, GEAR_IDS, MAX_BEDS, PRICES, START_BEDS, UPGRADES,
-  type UpgradeId, type Weather,
+  AWARDS, BED_PRICES, DAY_SECONDS, DEVICES, FLOWERS, GEAR_IDS, MAX_BEDS, PRICES, START_BEDS, UPGRADES,
+  type DeviceType, type UpgradeId, type Weather,
 } from './data';
-import { emptyReport, type Order, type State, type Stock } from './state';
+import { emptyReport, type Device, type Order, type State, type Stock } from './state';
 
 export const STREAK_SECONDS = 45;
 
@@ -17,6 +17,47 @@ export const count = (s: Stock): number => s[0] + s[1];
 export const total = (stocks: Stock[]): number => stocks.reduce((n, s) => n + count(s), 0);
 export const basketSize = (s: State): number => 12 + 8 * s.upgrades.basket;
 export const basketFull = (s: State): boolean => total(s.crate) >= basketSize(s);
+export const canSize = (s: State): number => 4 + 4 * s.upgrades.can;
+export const ownedDevices = (s: State, type: DeviceType): number => s.devices.filter((d) => d.type === type).length;
+export const deviceOnPlot = (s: State, plot: number): Device | undefined => s.devices.find((d) => d.at === plot);
+
+/** Plots that auto-water and sprinklers look after. Plots sit in rows of three. */
+export function coveredPlots(s: State): Set<number> {
+  const covered = new Set<number>();
+  for (const d of s.devices) {
+    if (typeof d.at !== 'number') continue;
+    covered.add(d.at);
+    if (d.type !== 'sprinkler') continue;
+    if (d.at % 3 > 0) covered.add(d.at - 1);
+    if (d.at % 3 < 2) covered.add(d.at + 1);
+    covered.add(d.at - 3);
+    covered.add(d.at + 3);
+  }
+  return covered;
+}
+
+export function buyDevice(s: State, type: DeviceType): boolean {
+  const { price, max } = DEVICES[type];
+  if (ownedDevices(s, type) >= max || s.coins < price) return false;
+  s.coins -= price;
+  s.devices.push({ id: s.nextDeviceId++, type, at: null });
+  return true;
+}
+
+export function placeOnPlot(s: State, id: number, plot: number): boolean {
+  const d = s.devices.find((x) => x.id === id);
+  if (!d || !DEVICES[d.type].onPlot || plot < 0 || plot >= s.beds.length) return false;
+  if (s.devices.some((x) => x !== d && x.at === plot)) return false;
+  d.at = plot;
+  return true;
+}
+
+export function fillCan(s: State): boolean {
+  if (s.water >= canSize(s)) return false;
+  s.water = canSize(s);
+  return true;
+}
+
 export const stallSize = (s: State): number => 8 + 4 * s.upgrades.shelf;
 export const seedCost = (s: State, flower: number): number =>
   flower === 0 && s.coins < FLOWERS[0].seed ? 0 : FLOWERS[flower].seed;
@@ -68,6 +109,8 @@ export function tend(s: State, bed: number): GameEvent | null {
     return { type: 'harvest' };
   }
   if (!p.watered) {
+    if (s.water <= 0) return null;
+    s.water--;
     p.watered = true;
     return { type: 'water' };
   }
@@ -247,13 +290,14 @@ export function tick(s: State, dt: number, rng: Rng): GameEvent[] {
   if (s.phase !== 'day') return events;
   const step = Math.min(dt, s.timeLeft);
   const speed = (s.weather === 'sun' ? 1.25 : 1) * (s.upgrades.fountain ? 1.1 : 1);
+  const covered = coveredPlots(s);
   const weedRate = s.upgrades.gnome ? 0.002 : 0.004;
 
-  s.beds.forEach((p) => {
+  s.beds.forEach((p, i) => {
     if (!p) return;
     if (!p.watered) {
       p.dryFor += step;
-      if (s.weather === 'rain' || (s.upgrades.mist && p.dryFor >= 2)) p.watered = true;
+      if (s.weather === 'rain' || (covered.has(i) && p.dryFor >= 1)) p.watered = true;
       return;
     }
     if (p.progress < 1 && !p.weed) {

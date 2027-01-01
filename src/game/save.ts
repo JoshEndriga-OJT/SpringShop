@@ -1,6 +1,6 @@
-import { AWARDS, DAY_SECONDS, FLOWERS, MAX_BEDS, PRICES, START_BEDS, UPGRADES, UPGRADE_IDS, WEATHER } from './data';
+import { AWARDS, DAY_SECONDS, DEVICES, DEVICE_TYPES, FLOWERS, MAX_BEDS, PRICES, START_BEDS, UPGRADES, UPGRADE_IDS, WEATHER } from './data';
 import { STREAK_SECONDS } from './rules';
-import { emptyReport, newGame, type Plant, type State, type Stock } from './state';
+import { emptyReport, newGame, type Device, type Plant, type State, type Stock } from './state';
 
 export const SAVE_KEY = 'springshop.save.v1';
 
@@ -17,9 +17,34 @@ function stocks(v: unknown): Stock[] {
 }
 
 /** Rebuilds a state field by field, so edited or imported saves can't inject bad values. */
+/** Coins given back when an old save owned something that no longer exists. */
+export function refundFor(text: string): number {
+  const raw: unknown = JSON.parse(text);
+  return isObj(raw) && raw.version === 1 && isObj(raw.upgrades) && int(raw.upgrades.mist, 0) > 0 ? 1200 : 0;
+}
+
+function devices(v: unknown, plots: number): Device[] {
+  const out: Device[] = [];
+  const usedPlots = new Set<number>();
+  for (const item of list(v).filter(isObj)) {
+    const type = DEVICE_TYPES.find((t) => t === item.type);
+    if (!type || out.filter((d) => d.type === type).length >= DEVICES[type].max) continue;
+    let at: Device['at'] = null;
+    if (DEVICES[type].onPlot && typeof item.at === 'number') {
+      const plot = int(item.at, 0, 0, plots - 1);
+      if (!usedPlots.has(plot)) at = plot;
+      usedPlots.add(plot);
+    } else if (!DEVICES[type].onPlot && isObj(item.at)) {
+      at = { x: num(item.at.x, 0, 0, 400), y: num(item.at.y, 0, 0, 320) };
+    }
+    out.push({ id: out.length + 1, type, at });
+  }
+  return out;
+}
+
 export function parseSave(text: string): State {
   const raw: unknown = JSON.parse(text);
-  if (!isObj(raw) || raw.version !== 1 || !Array.isArray(raw.beds)) {
+  if (!isObj(raw) || (raw.version !== 1 && raw.version !== 2) || !Array.isArray(raw.beds)) {
     throw new Error('Not a Spring Shop save');
   }
   const s = newGame();
@@ -40,6 +65,7 @@ export function parseSave(text: string): State {
   const upgrades = isObj(raw.upgrades) ? raw.upgrades : {};
   for (const id of UPGRADE_IDS) s.upgrades[id] = int(upgrades[id], 0, 0, UPGRADES[id].prices.length);
 
+  const placed = devices(raw.devices, beds.length);
   const report = emptyReport();
   const savedReport = isObj(raw.report) ? raw.report : {};
   for (const key of Object.keys(report) as (keyof typeof report)[]) report[key] = int(savedReport[key], 0);
@@ -47,7 +73,10 @@ export function parseSave(text: string): State {
   const harvested = list(raw.harvested);
   return {
     ...s,
-    coins: int(raw.coins, s.coins),
+    coins: int(raw.coins, s.coins) + refundFor(text),
+    devices: placed,
+    nextDeviceId: placed.length + 1,
+    water: int(raw.water, 4 + 4 * s.upgrades.can, 0, 4 + 4 * s.upgrades.can),
     day: int(raw.day, 1, 1),
     phase: raw.phase === 'day' || raw.phase === 'evening' ? raw.phase : 'morning',
     timeLeft: num(raw.timeLeft, 0, 0, DAY_SECONDS),

@@ -1,8 +1,8 @@
 import './style.css';
-import { AWARDS, DAY_SECONDS, FLOWERS, WEATHER, type PriceLevel, type UpgradeId } from './game/data';
+import { AWARDS, DAY_SECONDS, DEVICES, FLOWERS, WEATHER, type DeviceType, type PriceLevel, type UpgradeId } from './game/data';
 import * as R from './game/rules';
-import { parseSave, SAVE_KEY } from './game/save';
-import { newGame, type State } from './game/state';
+import { parseSave, refundFor, SAVE_KEY } from './game/save';
+import { newGame, type Device, type State } from './game/state';
 import * as W from './game/world';
 import { flowerIcon } from './ui/art';
 import { isMuted, play, toggleMute, type Sound } from './ui/audio';
@@ -18,7 +18,7 @@ const ctx = canvas.getContext('2d')!;
 const rng = Math.random;
 
 type Panel =
-  | { kind: 'upgrades' | 'guide' | 'stall' | 'bag' | 'menu' }
+  | { kind: 'house' | 'guide' | 'stall' | 'bag' | 'menu' }
   | { kind: 'order'; id: number; remote: boolean };
 
 let state: State | null = null;
@@ -28,6 +28,9 @@ let openKind: Panel | null = null;
 let toastTimer = 0;
 let saveFailed = false;
 let busy = 0;
+let houseTab: V.HouseTab = 'seeds';
+/** Equipment in hand, and where to put it back if the player cancels. */
+let placing: { id: number; from: Device['at'] } | null = null;
 
 const scene: Scene = {
   player: { ...W.SPAWN },
@@ -38,6 +41,8 @@ const scene: Scene = {
   helper: { ...W.HELPER_HOME, bed: null },
   walkers: [],
   slots: new Map(),
+  ghost: null,
+  plotMarks: [],
 };
 
 function resetScene(): void {
@@ -47,6 +52,9 @@ function resetScene(): void {
   scene.slots.clear();
   scene.helper = { ...W.HELPER_HOME, bed: null };
   busy = 0;
+  placing = null;
+  scene.ghost = null;
+  scene.plotMarks = [];
 }
 
 /** Replaces markup only when it changes, so taps and focus aren't lost. */
@@ -83,7 +91,14 @@ function load(): void {
   let text: string | null = null;
   try {
     text = localStorage.getItem(SAVE_KEY);
-    if (text) state = parseSave(text);
+    if (text) {
+      state = parseSave(text);
+      const refund = refundFor(text);
+      if (refund) {
+        save();
+        toast(`Auto-Mist is now placeable Auto-Water. ${refund} coins refunded.`);
+      }
+    }
   } catch (error) {
     console.error('Load failed', error);
     let message = 'Saving is blocked in this browser, so progress will be lost.';
@@ -124,7 +139,11 @@ function render(): void {
   html($('coins'), V.coin(s.coins));
   const w = WEATHER[s.weather];
   html($('status'), `Day ${s.day} <span title="${w.name}">${w.icon}</span>`);
-  ($('clock').firstElementChild as HTMLElement).style.width = `${(s.timeLeft / DAY_SECONDS) * 100}%`;
+  // The dial turns half a circle from morning sun to night moon.
+  const dayUsed = s.phase === 'day' ? 1 - s.timeLeft / DAY_SECONDS : s.phase === 'evening' ? 1 : 0;
+  ($('dial').firstElementChild as HTMLElement).style.transform = `rotate(${Math.round(dayUsed * 180)}deg)`;
+  $('dial').setAttribute('aria-label', dayUsed < 0.5 ? 'Morning' : dayUsed < 0.75 ? 'Afternoon' : 'Evening');
+  html($('can'), `💧 ${s.water}/${R.canSize(s)}`);
   html($('hint'), V.hint(s));
   html($('orderlist'), V.orderList(s));
   html($('bag'), `🎒<small>${R.total(s.crate)}/${R.basketSize(s)}</small>`);
@@ -133,8 +152,13 @@ function render(): void {
   html($('seed'), `${flowerIcon(selected)}<span>${FLOWERS[selected].name}<br>${cost ? V.coin(cost) : 'Free'}</span>`);
   const prompt = scene.target ? W.prompt(s, scene.target, selected) : null;
   const button = $<HTMLButtonElement>('interact');
-  html(button, prompt ? prompt.label : '…');
-  button.disabled = !prompt?.enabled;
+  const held = heldDevice();
+  html(button, held ? 'Place' : prompt ? prompt.label : '…');
+  button.disabled = held ? !placeTarget(s, held).ok : !prompt?.enabled;
+  const move = $<HTMLButtonElement>('move');
+  move.hidden = !held && W.deviceAt(s, scene.target) === null;
+  html(move, held ? 'Cancel' : 'Move');
+  $('seed').hidden = !!held;
 
   if (s.phase === 'day') {
     if (dayDialog.open) dayDialog.close();
@@ -145,7 +169,7 @@ function render(): void {
   if (panel.open && openKind) {
     const k = openKind;
     const views = {
-      upgrades: () => `<h2>Upgrades</h2>${V.upgrades(s)}`,
+      house: () => V.house(s, houseTab),
       guide: () => V.guide(s),
       stall: () => V.stall(s),
       bag: () => V.inventory(s),
@@ -153,6 +177,49 @@ function render(): void {
     };
     html($('panel-body'), k.kind === 'order' ? V.order(s, k.id, k.remote) : views[k.kind]());
   }
+}
+
+const heldDevice = (): Device | undefined => (placing ? state?.devices.find((d) => d.id === placing!.id) : undefined);
+
+const FACING = { down: { x: 0, y: 1 }, up: { x: 0, y: -1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
+
+/** Where the held equipment would go right now. */
+function placeTarget(s: State, d: Device): { at: Device['at']; ok: boolean; x: number; y: number } {
+  if (DEVICES[d.type].onPlot) {
+    const plot = scene.target?.kind === 'bed' ? scene.target.index : null;
+    if (plot === null) return { at: null, ok: false, x: scene.player.x, y: scene.player.y - 18 };
+    const bed = W.BEDS[plot];
+    return { at: plot, ok: !R.deviceOnPlot(s, plot), x: bed.x + bed.w / 2, y: bed.y + bed.h + 1 };
+  }
+  const p = W.ghostSpot(scene.player, FACING[scene.facing]);
+  return { at: p, ok: W.canPlaceGround(s, d.id, p), ...p };
+}
+
+function startPlacing(s: State, id: number): void {
+  const d = s.devices.find((x) => x.id === id);
+  if (!d) return;
+  cancelPlacing();
+  placing = { id, from: d.at };
+  d.at = null;
+  play('tap');
+}
+
+function cancelPlacing(): void {
+  const d = heldDevice();
+  if (d && placing) d.at = placing.from;
+  placing = null;
+}
+
+function toggleMove(): void {
+  const s = state;
+  if (!s || !playing()) return;
+  if (placing) cancelPlacing();
+  else {
+    const id = W.deviceAt(s, scene.target);
+    if (id !== null) startPlacing(s, id);
+  }
+  save();
+  render();
 }
 
 function openPanel(next: Panel): void {
@@ -175,6 +242,7 @@ function announce(events: R.GameEvent[]): void {
       scene.walkers.push({ x: -12, age: 0, flower: e.flower, text: e.bought ? `+${e.coins}` : 'Pricey!', look: Math.floor(rng() * 20) });
       if (e.bought) play('coin');
     } else if (e.type === 'dayEnd') {
+      cancelPlacing();
       panel.close();
       input.reset();
       play('unlock');
@@ -195,8 +263,22 @@ const POOR = 'Not enough coins.';
 function interact(): void {
   const s = state;
   const t = scene.target;
-  if (!s || !t || busy > 0 || !playing()) return;
-  if (t.kind === 'shed') return openPanel({ kind: 'upgrades' });
+  if (!s || busy > 0 || !playing()) return;
+  const held = heldDevice();
+  if (held) {
+    const spot = placeTarget(s, held);
+    if (!spot.ok) return;
+    held.at = spot.at;
+    placing = null;
+    done(true, 'plant');
+    return render();
+  }
+  if (!t) return;
+  if (t.kind === 'house') return openPanel({ kind: 'house' });
+  if (t.kind === 'water') {
+    done(R.fillCan(s), 'water');
+    return render();
+  }
   if (t.kind === 'stall') return openPanel({ kind: 'stall' });
   if (t.kind === 'order') {
     const order = s.orders.find((o) => o.id === t.id);
@@ -216,7 +298,7 @@ function interact(): void {
 }
 
 function cycleSeed(step: number): void {
-  if (!state || !playing()) return;
+  if (!state || placing || !playing()) return;
   selected = (selected + step + state.unlocked) % state.unlocked;
   play('tap');
   render();
@@ -236,6 +318,8 @@ function command(c: Command): void {
   if (c === 'bag' && panel.open && openKind?.kind === 'bag') panel.close();
   else if (playing()) {
     if (c === 'interact') interact();
+    else if (c === 'move') toggleMove();
+    else if (c === 'back') cancelPlacing();
     else if (c === 'bag') openPanel({ kind: 'bag' });
     else if (c === 'prevSeed') cycleSeed(-1);
     else if (c === 'nextSeed') cycleSeed(1);
@@ -263,6 +347,16 @@ const actions: Record<string, (s: State, arg: string) => void> = {
   sleep: (s) => done(R.sleep(s, rng), 'tap'),
   buyBed: (s) => done(R.buyBed(s), 'unlock', POOR),
   buyFlower: (s) => done(R.buyFlower(s), 'unlock', POOR),
+  buyDevice: (s, arg) => {
+    const ok = R.buyDevice(s, arg as DeviceType);
+    done(ok, 'unlock', POOR);
+    if (ok) toast('Added to your inventory. Open 🎒 to place it.');
+  },
+  place: (s, arg) => {
+    if (s.phase !== 'day') return toast('Open the shop first, then place it.');
+    panel.close();
+    startPlacing(s, Number(arg));
+  },
   buyUp: (s, arg) => done(R.buyUpgrade(s, arg as UpgradeId), 'unlock', POOR),
 };
 
@@ -280,12 +374,13 @@ document.addEventListener('click', (event) => {
     resetScene();
     save();
   } else if (act === 'continue') inMenu = false;
-  else if (act === 'menu') { panel.close(); inMenu = true; input.reset(); save(); }
+  else if (act === 'menu') { cancelPlacing(); panel.close(); inMenu = true; input.reset(); save(); }
   else if (act === 'mute') { toggleMute(); play('tap'); }
   else if (act === 'burger') return openPanel({ kind: 'menu' });
   else if (act === 'bag') return openPanel({ kind: 'bag' });
   else if (act === 'showOrder') return openPanel({ kind: 'order', id: Number(arg), remote: true });
-  else if (act === 'guide' || act === 'upgrades') return openPanel({ kind: act as 'guide' | 'upgrades' });
+  else if (act === 'guide' || act === 'house') return openPanel({ kind: act as 'guide' | 'house' });
+  else if (act === 'houseTab') { houseTab = arg as V.HouseTab; play('tap'); $('panel-body').scrollTop = 0; }
   else if (act === 'close') panel.close();
   else if (act === 'export') exportSave();
   else if (act === 'import') $('import').click();
@@ -298,6 +393,8 @@ document.addEventListener('click', (event) => {
 // Pointer events let a second finger press these while the first holds the joystick.
 $('interact').addEventListener('pointerdown', (e) => { e.preventDefault(); interact(); });
 $('seed').addEventListener('pointerdown', (e) => { e.preventDefault(); cycleSeed(1); });
+$('move').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleMove(); });
+$('move').addEventListener('click', (e) => { if (e.detail === 0) toggleMove(); });
 // Keyboard and screen readers send a click with no pointer.
 $('interact').addEventListener('click', (e) => { if (e.detail === 0) interact(); });
 $('seed').addEventListener('click', (e) => { if (e.detail === 0) cycleSeed(1); });
@@ -382,6 +479,10 @@ function frame(now: number): void {
           ? (direction.x < 0 ? 'left' : 'right')
           : (direction.y < 0 ? 'up' : 'down');
       }
+      // A placed pump tops the can up on the way past.
+      const pumped = s.devices.some((d) => d.type === 'pump' && typeof d.at === 'object' && d.at !== null
+        && Math.hypot(d.at.x - scene.player.x, d.at.y - scene.player.y) < 24);
+      if (pumped && R.fillCan(s)) play('water');
       announce([...R.tick(s, dt, rng), ...R.claimAwards(s)]);
       if (s.upgrades.bot) {
         const bed = W.moveHelper(s, scene.helper, dt);
@@ -402,8 +503,10 @@ function frame(now: number): void {
       }
     }
     seat(s);
-    const facing = { down: { x: 0, y: 1 }, up: { x: 0, y: -1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } }[scene.facing];
-    scene.target = s.phase === 'day' ? W.nearest(scene.player, facing, W.spots(s, scene.slots)) : null;
+    scene.target = s.phase === 'day' ? W.nearest(scene.player, FACING[scene.facing], W.spots(s, scene.slots)) : null;
+    const held = heldDevice();
+    scene.ghost = held && s.phase === 'day' ? { type: held.type, ...placeTarget(s, held) } : null;
+    scene.plotMarks = held && DEVICES[held.type].onPlot ? W.BEDS.slice(0, s.beds.length).filter((_, i) => !R.deviceOnPlot(s, i)) : [];
     render();
     draw(s);
   }

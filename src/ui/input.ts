@@ -1,12 +1,12 @@
 import type { Point } from '../game/world';
 
-export type Command = 'interact' | 'bag' | 'prevSeed' | 'nextSeed' | 'back' | 'up' | 'down';
+export type Command = 'interact' | 'bag' | 'move' | 'prevSeed' | 'nextSeed' | 'back' | 'up' | 'down';
 
 const KEYS: Record<string, Point> = {
   KeyW: { x: 0, y: -1 }, ArrowUp: { x: 0, y: -1 }, KeyS: { x: 0, y: 1 }, ArrowDown: { x: 0, y: 1 },
   KeyA: { x: -1, y: 0 }, ArrowLeft: { x: -1, y: 0 }, KeyD: { x: 1, y: 0 }, ArrowRight: { x: 1, y: 0 },
 };
-const PAD: Record<number, Command> = { 0: 'interact', 1: 'back', 3: 'bag', 4: 'prevSeed', 5: 'nextSeed', 12: 'up', 13: 'down' };
+const PAD: Record<number, Command> = { 0: 'interact', 1: 'back', 2: 'move', 3: 'bag', 4: 'prevSeed', 5: 'nextSeed', 12: 'up', 13: 'down' };
 
 /** Merges keyboard, on-screen joystick and gamepad into one direction. */
 export function createInput(stick: HTMLElement, knob: HTMLElement, run: (c: Command) => void, playing: () => boolean) {
@@ -60,7 +60,10 @@ export function createInput(stick: HTMLElement, knob: HTMLElement, run: (c: Comm
     if (KEYS[e.code]) held.add(e.code);
     else if (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter') {
       if (!e.repeat) run('interact');
-    } else if (e.code === 'KeyQ') run('prevSeed');
+    } else if (e.code === 'KeyM') {
+      if (!e.repeat) run('move');
+    } else if (e.code === 'Escape') run('back');
+    else if (e.code === 'KeyQ') run('prevSeed');
     else if (e.code === 'KeyR') run('nextSeed');
     else return;
     e.preventDefault();
