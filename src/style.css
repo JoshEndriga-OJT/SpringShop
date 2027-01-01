@@ -44,13 +44,18 @@ header { display: flex; align-items: center; gap: 8px; padding: 8px; border-bott
 .ticket { display: flex; align-items: center; gap: 8px; padding: 2px 8px; background: #2a1b3de6; border: 2px solid #8b76b8; border-radius: 4px; font-size: 13px; }
 .ticket.ready { border-color: #8dffab; }
 .ticket .flower { width: 22px; height: 26px; margin-right: 2px; }
-#bag { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(18px, env(safe-area-inset-bottom)); width: 58px; height: 58px; padding: 0; background: #3d2b57ee; border: 3px solid #fff8ec; border-radius: 8px; box-shadow: 0 4px 0 #0006; font-size: 22px; line-height: 1.1; }
-#bag small { font-size: 11px; }
+#bag { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(12px, env(safe-area-inset-bottom)) + 56px); width: 48px; height: 48px; padding: 0; background: #3d2b57ee; border: 3px solid #fff8ec; border-radius: 8px; box-shadow: 0 4px 0 #0006; font-size: 18px; line-height: 1.05; }
+#bag small { font-size: 10px; }
+#hotbar { position: absolute; left: 50%; transform: translateX(-50%); bottom: max(10px, env(safe-area-inset-bottom)); display: flex; gap: 4px; max-width: calc(100vw - 260px); overflow-x: auto; padding: 3px; background: #2a1b3dcc; border: 2px solid #8b76b8; border-radius: 6px; }
+.slot { flex: none; min-width: 40px; height: 40px; padding: 2px 4px; background: #3d2b57; border: 2px solid #8b76b8; border-radius: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 15px; line-height: 1; }
+.slot.on { border-color: #ffd95c; background: #5a3f7e; box-shadow: 0 0 0 1px #ffd95c; }
+.slot small { font-size: 9px; line-height: 1; margin-top: 2px; color: #fff8ec; }
+.slot .flower { width: 18px; height: 22px; }
 #stick { position: absolute; left: 14px; bottom: max(18px, env(safe-area-inset-bottom)); width: 120px; height: 120px; border-radius: 50%; background: #2a1b3d88; border: 3px solid #fff8ec99; touch-action: none; }
 #knob { position: absolute; left: 34px; top: 34px; width: 46px; height: 46px; border-radius: 50%; background: #fff8ec; box-shadow: inset -5px -5px 0 #b9a8d8; pointer-events: none; }
 #actions { position: absolute; right: 14px; bottom: max(18px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: flex-end; gap: 10px; }
-#seed, #interact { border: 3px solid #fff8ec; box-shadow: 0 4px 0 #0006; touch-action: none; }
-#seed { background: #3d2b57ee; border-radius: 4px; padding: 2px 6px; display: flex; align-items: center; gap: 4px; font-size: 12px; max-width: 124px; }
+#drop, #interact { border: 3px solid #fff8ec; box-shadow: 0 4px 0 #0006; touch-action: none; }
+#drop { background: #3d2b57ee; border-radius: 4px; padding: 4px 10px; font-size: 13px; font-weight: 700; }
 #interact { background: #e8506e; border-radius: 40px; min-width: 104px; min-height: 72px; max-width: 120px; padding: 6px 10px; font-weight: 700; font-size: 16px; }
 
 dialog { width: min(92vw, 420px); max-height: 88dvh; overflow-y: auto; background: #2a1b3d; color: #fff8ec; border: 4px solid #fff8ec; border-radius: 6px; box-shadow: 0 0 0 4px #8b76b8; text-align: center; }

@@ -1,6 +1,6 @@
-import { AWARDS, DAY_SECONDS, DEVICES, DEVICE_TYPES, FLOWERS, MAX_BEDS, PRICES, START_BEDS, UPGRADES, UPGRADE_IDS, WEATHER } from './data';
+import { AWARDS, DAY_SECONDS, DEVICES, DEVICE_TYPES, FLOWERS, PRICES, TILE, UPGRADES, UPGRADE_IDS, WEATHER } from './data';
 import { STREAK_SECONDS } from './rules';
-import { emptyReport, newGame, type Device, type Plant, type State, type Stock } from './state';
+import { emptyReport, GRASS_FLOWER, newGame, plotKey, type Device, type Plant, type SeedDrop, type State, type Stock } from './state';
 
 export const SAVE_KEY = 'springshop.save.v1';
 
@@ -16,66 +16,113 @@ function stocks(v: unknown): Stock[] {
   return FLOWERS.map((_, i) => [int(list(a[i])[0], 0, 0, 1e6), int(list(a[i])[1], 0, 0, 1e6)]);
 }
 
-/** Rebuilds a state field by field, so edited or imported saves can't inject bad values. */
-/** Coins given back when an old save owned something that no longer exists. */
+/** Coins given back when an old save owned removed items (Auto-Mist, Auto-Water). */
 export function refundFor(text: string): number {
   const raw: unknown = JSON.parse(text);
-  return isObj(raw) && raw.version === 1 && isObj(raw.upgrades) && int(raw.upgrades.mist, 0) > 0 ? 1200 : 0;
+  if (!isObj(raw)) return 0;
+  let refund = 0;
+  if (raw.version === 1 && isObj(raw.upgrades) && int(raw.upgrades.mist, 0) > 0) refund += 1200;
+  if (raw.version === 1 || raw.version === 2) {
+    refund += list(raw.devices).filter((d) => isObj(d) && d.type === 'auto').length * 150;
+  }
+  return refund;
 }
 
-function devices(v: unknown, plots: number): Device[] {
+function legacyBedPos(i: number): { gx: number; gy: number } {
+  const x = 140 + (i % 3) * 48;
+  const y = 92 + Math.floor(i / 3) * 36;
+  return { gx: Math.round(x / TILE), gy: Math.round(y / TILE) };
+}
+
+function parsePlant(b: unknown, unlocked: number): Plant | null {
+  if (!isObj(b)) return null;
+  const flower = b.flower === GRASS_FLOWER ? GRASS_FLOWER : int(b.flower, 0, 0, unlocked - 1);
+  return {
+    flower,
+    watered: b.watered === true,
+    progress: num(b.progress, 0, 0, 1),
+    dryFor: num(b.dryFor, 0),
+    weed: b.weed === true,
+  };
+}
+
+function devices(v: unknown): Device[] {
   const out: Device[] = [];
-  const usedPlots = new Set<number>();
   for (const item of list(v).filter(isObj)) {
     const type = DEVICE_TYPES.find((t) => t === item.type);
     if (!type || out.filter((d) => d.type === type).length >= DEVICES[type].max) continue;
     let at: Device['at'] = null;
-    if (DEVICES[type].onPlot && typeof item.at === 'number') {
-      const plot = int(item.at, 0, 0, plots - 1);
-      if (!usedPlots.has(plot)) at = plot;
-      usedPlots.add(plot);
-    } else if (!DEVICES[type].onPlot && isObj(item.at)) {
-      at = { x: num(item.at.x, 0, 0, 400), y: num(item.at.y, 0, 0, 320) };
+    if (isObj(item.at)) {
+      if (typeof item.at.gx === 'number' && typeof item.at.gy === 'number') {
+        at = { gx: int(item.at.gx, 1, 1, 23), gy: int(item.at.gy, 4, 4, 14) };
+      } else if (typeof item.at.x === 'number' && typeof item.at.y === 'number') {
+        at = { gx: int(Math.round(item.at.x / TILE), 1, 1, 23), gy: int(Math.round(item.at.y / TILE), 4, 4, 14) };
+      }
+    } else if (typeof item.at === 'number') {
+      at = legacyBedPos(int(item.at, 0, 0, 11));
     }
     out.push({ id: out.length + 1, type, at });
   }
   return out;
 }
 
+/** Rebuilds a state field by field, so edited or imported saves can't inject bad values. */
 export function parseSave(text: string): State {
   const raw: unknown = JSON.parse(text);
-  if (!isObj(raw) || (raw.version !== 1 && raw.version !== 2) || !Array.isArray(raw.beds)) {
+  if (!isObj(raw) || (raw.version !== 1 && raw.version !== 2 && raw.version !== 3)) {
     throw new Error('Not a Spring Shop save');
   }
   const s = newGame();
   const unlocked = int(raw.unlocked, 1, 1, FLOWERS.length);
-  const beds = list(raw.beds).slice(0, MAX_BEDS).map((b): Plant | null =>
-    isObj(b)
-      ? {
-          flower: int(b.flower, 0, 0, unlocked - 1),
-          watered: b.watered === true,
-          progress: num(b.progress, 0, 0, 1),
-          dryFor: num(b.dryFor, 0),
-          weed: b.weed === true,
-        }
-      : null,
-  );
-  while (beds.length < START_BEDS) beds.push(null);
+
+  const plots: Record<string, Plant | null> = {};
+  if (isObj(raw.plots)) {
+    for (const [key, val] of Object.entries(raw.plots)) {
+      const m = /^(\d+),(\d+)$/.exec(key);
+      if (!m) continue;
+      const gx = Number(m[1]);
+      const gy = Number(m[2]);
+      if (gx < 1 || gx >= 24 || gy < 4 || gy >= 15) continue;
+      plots[plotKey(gx, gy)] = parsePlant(val, unlocked);
+    }
+  } else if (Array.isArray(raw.beds)) {
+    list(raw.beds).slice(0, 12).forEach((b, i) => {
+      const { gx, gy } = legacyBedPos(i);
+      plots[plotKey(gx, gy)] = parsePlant(b, unlocked);
+    });
+  }
 
   const upgrades = isObj(raw.upgrades) ? raw.upgrades : {};
   for (const id of UPGRADE_IDS) s.upgrades[id] = int(upgrades[id], 0, 0, UPGRADES[id].prices.length);
 
-  const placed = devices(raw.devices, beds.length);
+  const placed = devices(raw.devices);
   const report = emptyReport();
   const savedReport = isObj(raw.report) ? raw.report : {};
   for (const key of Object.keys(report) as (keyof typeof report)[]) report[key] = int(savedReport[key], 0);
+
+  const rawSeeds = list(raw.seeds);
+  const seeds = FLOWERS.map((_, i) => int(rawSeeds[i], raw.version === 3 ? 0 : (i === 0 ? 4 : 0), 0, 1e5));
+
+  const drops: SeedDrop[] = list(raw.drops).filter(isObj).slice(0, 100).map((d, idx) => ({
+    id: idx + 1,
+    flower: d.flower === GRASS_FLOWER ? GRASS_FLOWER : int(d.flower, 0, 0, unlocked - 1),
+    qty: int(d.qty, 1, 1, 1e5),
+    gx: int(d.gx, 12, 1, 23),
+    gy: int(d.gy, 6, 4, 15),
+  }));
 
   const harvested = list(raw.harvested);
   return {
     ...s,
     coins: int(raw.coins, s.coins) + refundFor(text),
+    shed: raw.shed === true || placed.length > 0,
     devices: placed,
     nextDeviceId: placed.length + 1,
+    plots,
+    seeds,
+    grassSeeds: int(raw.grassSeeds, raw.version === 3 ? 0 : 1, 0, 1e5),
+    drops,
+    nextDropId: drops.length + 1,
     water: int(raw.water, 4 + 4 * s.upgrades.can, 0, 4 + 4 * s.upgrades.can),
     day: int(raw.day, 1, 1),
     phase: raw.phase === 'day' || raw.phase === 'evening' ? raw.phase : 'morning',
@@ -83,7 +130,6 @@ export function parseSave(text: string): State {
     weather: typeof raw.weather === 'string' && Object.hasOwn(WEATHER, raw.weather) ? (raw.weather as State['weather']) : 'clear',
     popular: int(raw.popular, 0, 0, unlocked - 1),
     unlocked,
-    beds,
     crate: stocks(raw.crate),
     stall: stocks(raw.stall),
     price: typeof raw.price === 'string' && Object.hasOwn(PRICES, raw.price) ? (raw.price as State['price']) : 'fair',

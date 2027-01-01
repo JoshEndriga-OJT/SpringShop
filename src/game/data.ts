@@ -1,7 +1,10 @@
 export const DAY_SECONDS = 210;
-export const MAX_BEDS = 12;
-export const START_BEDS = 4;
+export const TILE = 16;
 export const START_COINS = 50;
+export const GRASS_SEED_PRICE = 15;
+export const GRASS_GROW_SECONDS = 6;
+export const SHED_PRICE = 250;
+export const SPRINKLER_RADIUS = 3;
 
 export interface Flower {
   name: string;
@@ -28,11 +31,8 @@ export const FLOWERS: readonly Flower[] = [
   f('Glass Lotus', 1600, 400, 4050, 20000, '#bdf3ff'),
 ];
 
-/** Price of beds 5..12, in order. */
-export const BED_PRICES = [100, 220, 450, 850, 1500, 2600, 4200, 6500];
-
 export type UpgradeId =
-  | 'soil' | 'clip' | 'can' | 'bot' | 'boots' | 'basket'
+  | 'shovel' | 'soil' | 'clip' | 'can' | 'bot' | 'boots' | 'basket'
   | 'shelf' | 'awning' | 'ribbon'
   | 'pots' | 'lantern' | 'gnome' | 'fountain';
 
@@ -44,6 +44,7 @@ export interface Upgrade {
 }
 
 export const UPGRADES: Record<UpgradeId, Upgrade> = {
+  shovel: { name: 'Shovel', info: 'Dig faster and more 1×1 tiles at once', group: 'Gear', prices: [180, 550, 1400] },
   soil: { name: 'Rich Soil', info: '10% shorter grow time per level', group: 'Gear', prices: [200, 600, 1800, 4500] },
   clip: { name: 'Quick Tools', info: 'Garden actions are twice as fast', group: 'Gear', prices: [500] },
   can: { name: 'Bigger Can', info: '+4 waterings per fill', group: 'Gear', prices: [100, 400, 1200] },
@@ -73,7 +74,7 @@ export type Weather = 'clear' | 'sun' | 'rain';
 export const WEATHER: Record<Weather, { icon: string; name: string; info: string }> = {
   clear: { icon: '⛅', name: 'Calm', info: 'A normal day.' },
   sun: { icon: '☀️', name: 'Sunburst', info: 'Watered flowers grow 25% faster.' },
-  rain: { icon: '🌧️', name: 'Light Rain', info: 'Planted beds water themselves.' },
+  rain: { icon: '🌧️', name: 'Light Rain', info: 'Planted plots water themselves.' },
 };
 
 export interface Award {
@@ -89,16 +90,15 @@ export const AWARDS: readonly Award[] = [
   { id: 'orders', name: 'Reliable Florist', goal: 'Complete 10 special orders', reward: 300 },
   { id: 'harvest', name: 'Green Thumb', goal: 'Harvest 250 flowers', reward: 600 },
   { id: 'week', name: 'One Week Open', goal: 'Finish day 7', reward: 500 },
-  { id: 'beds', name: 'Full Garden', goal: 'Own all 12 beds', reward: 1000 },
+  { id: 'beds', name: 'Full Garden', goal: 'Dig 12 plots', reward: 1000 },
   { id: 'all', name: 'Botanist', goal: 'Unlock all 10 flowers', reward: 2000 },
-  { id: 'master', name: 'Master Gardener', goal: 'All flowers, beds and gear', reward: 5000 },
+  { id: 'master', name: 'Master Gardener', goal: 'All flowers, 12 plots and gear', reward: 5000 },
 ];
 
-export type DeviceType = 'auto' | 'sprinkler' | 'well' | 'pump';
-export const DEVICES: Record<DeviceType, { name: string; info: string; price: number; max: number; onPlot: boolean }> = {
-  auto: { name: 'Auto-Water', info: 'Waters the one plot you put it on', price: 150, max: 12, onPlot: true },
-  sprinkler: { name: 'Sprinkler', info: 'Waters its plot and the plots beside it', price: 900, max: 4, onPlot: true },
-  well: { name: 'Well', info: 'Fill your can wherever you place it', price: 400, max: 1, onPlot: false },
-  pump: { name: 'Water Pump', info: 'Fills your can as you walk past', price: 1800, max: 1, onPlot: false },
+export type DeviceType = 'sprinkler' | 'well' | 'pump';
+export const DEVICES: Record<DeviceType, { name: string; info: string; price: number; max: number }> = {
+  sprinkler: { name: 'Sprinkler', info: 'Waters a circle of 3 tiles around it', price: 900, max: 8 },
+  well: { name: 'Well', info: 'Fill your can wherever you place it', price: 400, max: 1 },
+  pump: { name: 'Water Pump', info: 'Fills your can as you walk past', price: 1800, max: 1 },
 };
 export const DEVICE_TYPES = Object.keys(DEVICES) as DeviceType[];

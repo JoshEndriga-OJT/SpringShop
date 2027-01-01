@@ -1,10 +1,9 @@
 import './style.css';
-import { AWARDS, DAY_SECONDS, DEVICES, FLOWERS, WEATHER, type DeviceType, type PriceLevel, type UpgradeId } from './game/data';
+import { AWARDS, DAY_SECONDS, WEATHER, type DeviceType, type PriceLevel, type UpgradeId } from './game/data';
 import * as R from './game/rules';
 import { parseSave, refundFor, SAVE_KEY } from './game/save';
-import { newGame, type Device, type State } from './game/state';
+import { GRASS_FLOWER, newGame, type Device, type HeldItem, type State } from './game/state';
 import * as W from './game/world';
-import { flowerIcon } from './ui/art';
 import { isMuted, play, toggleMute, type Sound } from './ui/audio';
 import { createInput, type Command } from './ui/input';
 import { drawScene, WALK_SECONDS, walkerX, type Scene } from './ui/scene';
@@ -18,20 +17,20 @@ const ctx = canvas.getContext('2d')!;
 const rng = Math.random;
 
 type Panel =
-  | { kind: 'house' | 'guide' | 'stall' | 'bag' | 'menu' }
+  | { kind: 'house' | 'shed' | 'guide' | 'stall' | 'bag' | 'menu' }
   | { kind: 'order'; id: number; remote: boolean };
 
 let state: State | null = null;
-let selected = 0;
+let held: HeldItem = { kind: 'shovel' };
 let inMenu = true;
 let openKind: Panel | null = null;
 let toastTimer = 0;
 let saveFailed = false;
 let busy = 0;
 let houseTab: V.HouseTab = 'seeds';
-/** Equipment in hand, and where to put it back if the player cancels. */
+/** Structure being placed from the Shed, and where to put it back if canceled. */
 let placing: { id: number; from: Device['at'] } | null = null;
-let autoOpened: 'house' | 'stall' | null = null;
+let autoOpened: 'house' | 'stall' | 'shed' | null = null;
 
 const scene: Scene = {
   player: { ...W.SPAWN },
@@ -39,11 +38,12 @@ const scene: Scene = {
   moving: false,
   time: 0,
   target: null,
-  helper: { ...W.HELPER_HOME, bed: null },
+  helper: { ...W.HELPER_HOME, key: null },
   walkers: [],
   slots: new Map(),
   ghost: null,
-  plotMarks: [],
+  digPreview: [],
+  holdingCan: false,
 };
 
 function resetScene(): void {
@@ -51,12 +51,14 @@ function resetScene(): void {
   scene.facing = 'down';
   scene.walkers = [];
   scene.slots.clear();
-  scene.helper = { ...W.HELPER_HOME, bed: null };
+  scene.helper = { ...W.HELPER_HOME, key: null };
   busy = 0;
   placing = null;
   scene.ghost = null;
-  scene.plotMarks = [];
+  scene.digPreview = [];
+  scene.holdingCan = false;
   autoOpened = null;
+  held = { kind: 'shovel' };
 }
 
 /** Replaces markup only when it changes, so taps and focus aren't lost. */
@@ -69,7 +71,6 @@ function html(el: HTMLElement, markup: string): void {
 
 function toast(message: string): void {
   const el = $('toast');
-  // An open dialog sits above the page, so the message has to live inside it.
   (panel.open ? panel : dayDialog.open ? dayDialog : $('app')).append(el);
   el.textContent = message;
   el.classList.add('show');
@@ -98,7 +99,7 @@ function load(): void {
       const refund = refundFor(text);
       if (refund) {
         save();
-        toast(`Auto-Mist is now placeable Auto-Water. ${refund} coins refunded.`);
+        toast(`Old watering gear was removed. ${refund} coins refunded.`);
       }
     }
   } catch (error) {
@@ -120,6 +121,19 @@ function load(): void {
 
 const playing = (): boolean => !!state && !inMenu && !panel.open && !dayDialog.open && state.phase === 'day';
 
+const FACING = { down: { x: 0, y: 1 }, up: { x: 0, y: -1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
+
+function hotbarItems(s: State): HeldItem[] {
+  const list: HeldItem[] = [{ kind: 'hands' }, { kind: 'shovel' }, { kind: 'can' }];
+  s.seeds.forEach((qty, i) => { if (qty > 0) list.push({ kind: 'seed', flower: i }); });
+  if (s.grassSeeds > 0) list.push({ kind: 'seed', flower: GRASS_FLOWER });
+  return list;
+}
+
+function ensureValidHeld(s: State): void {
+  if (held.kind === 'seed' && R.seedCount(s, held.flower) <= 0) held = { kind: 'hands' };
+}
+
 /** Gives each waiting order a free place to stand. */
 function seat(s: State): void {
   for (const id of scene.slots.keys()) if (!s.orders.some((o) => o.id === id)) scene.slots.delete(id);
@@ -137,30 +151,33 @@ function render(): void {
     if (dayDialog.open) dayDialog.close();
     return;
   }
+  ensureValidHeld(s);
 
   html($('coins'), V.coin(s.coins));
   const w = WEATHER[s.weather];
   html($('status'), `Day ${s.day} <span title="${w.name}">${w.icon}</span>`);
-  // The dial turns half a circle from morning sun to night moon.
   const dayUsed = s.phase === 'day' ? 1 - s.timeLeft / DAY_SECONDS : s.phase === 'evening' ? 1 : 0;
   ($('dial').firstElementChild as HTMLElement).style.transform = `rotate(${Math.round(dayUsed * 180)}deg)`;
   $('dial').setAttribute('aria-label', dayUsed < 0.5 ? 'Morning' : dayUsed < 0.75 ? 'Afternoon' : 'Evening');
-  html($('can'), `💧 ${s.water}/${R.canSize(s)}`);
   html($('hint'), V.hint(s));
   html($('orderlist'), V.orderList(s));
   html($('bag'), `🎒<small>${R.total(s.crate)}/${R.basketSize(s)}</small>`);
+  html($('hotbar'), V.hotbar(s, held));
 
-  const cost = R.seedCost(s, selected);
-  html($('seed'), `${flowerIcon(selected)}<span>${FLOWERS[selected].name}<br>${cost ? V.coin(cost) : 'Free'}</span>`);
-  const prompt = scene.target ? W.prompt(s, scene.target, selected) : null;
+  const digList = held.kind === 'shovel' ? W.digTiles(s, scene.player, FACING[scene.facing]) : [];
+  const prompt = W.prompt(s, scene.target, held, digList.length > 0);
   const button = $<HTMLButtonElement>('interact');
-  const held = heldDevice();
-  html(button, held ? 'Place' : prompt ? prompt.label : '…');
-  button.disabled = held ? !placeTarget(s, held).ok : !prompt?.enabled;
+  const heldDev = heldDevice();
+  html(button, heldDev ? 'Place' : prompt ? prompt.label : '…');
+  button.disabled = heldDev ? !placeTarget(s, heldDev).ok : !prompt?.enabled;
+
   const move = $<HTMLButtonElement>('move');
-  move.hidden = !held && W.deviceAt(s, scene.target) === null;
-  html(move, held ? 'Cancel' : 'Move');
-  $('seed').hidden = !!held;
+  move.hidden = !heldDev;
+  html(move, 'Cancel');
+
+  const dropBtn = $<HTMLButtonElement>('drop');
+  dropBtn.hidden = !!heldDev || held.kind !== 'seed';
+  $('hotbar').hidden = !!heldDev;
 
   if (s.phase === 'day') {
     if (dayDialog.open) dayDialog.close();
@@ -172,6 +189,7 @@ function render(): void {
     const k = openKind;
     const views = {
       house: () => V.house(s, houseTab),
+      shed: () => V.shed(s),
       guide: () => V.guide(s),
       stall: () => V.stall(s),
       bag: () => V.inventory(s),
@@ -183,18 +201,10 @@ function render(): void {
 
 const heldDevice = (): Device | undefined => (placing ? state?.devices.find((d) => d.id === placing!.id) : undefined);
 
-const FACING = { down: { x: 0, y: 1 }, up: { x: 0, y: -1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
-
-/** Where the held equipment would go right now. */
-function placeTarget(s: State, d: Device): { at: Device['at']; ok: boolean; x: number; y: number } {
-  if (DEVICES[d.type].onPlot) {
-    const plot = scene.target?.kind === 'bed' ? scene.target.index : null;
-    if (plot === null) return { at: null, ok: false, x: scene.player.x, y: scene.player.y - 18 };
-    const bed = W.BEDS[plot];
-    return { at: plot, ok: !R.deviceOnPlot(s, plot), x: bed.x + bed.w / 2, y: bed.y + bed.h + 1 };
-  }
-  const p = W.ghostSpot(scene.player, FACING[scene.facing]);
-  return { at: p, ok: W.canPlaceGround(s, d.id, p), ...p };
+/** Where the held structure from the Shed would snap on the grid right now. */
+function placeTarget(s: State, d: Device): { gx: number; gy: number; ok: boolean } {
+  const { gx, gy } = W.ghostSpot(scene.player, FACING[scene.facing]);
+  return { gx, gy, ok: W.canPlaceDevice(s, d.id, gx, gy) };
 }
 
 function startPlacing(s: State, id: number): void {
@@ -210,18 +220,6 @@ function cancelPlacing(): void {
   const d = heldDevice();
   if (d && placing) d.at = placing.from;
   placing = null;
-}
-
-function toggleMove(): void {
-  const s = state;
-  if (!s || !playing()) return;
-  if (placing) cancelPlacing();
-  else {
-    const id = W.deviceAt(s, scene.target);
-    if (id !== null) startPlacing(s, id);
-  }
-  save();
-  render();
 }
 
 function openPanel(next: Panel): void {
@@ -263,21 +261,52 @@ function done(ok: unknown, sound: Sound, fail = ''): void {
 
 const POOR = 'Not enough coins.';
 
+function dropHeldSeed(): void {
+  const s = state;
+  if (!s || !playing() || placing || held.kind !== 'seed') return;
+  const spot = W.frontTile(scene.player, FACING[scene.facing]);
+  if (R.dropSeedPack(s, held.flower, spot.gx, spot.gy)) {
+    ensureValidHeld(s);
+    done(true, 'tap');
+    toast('Dropped seed pack.');
+    render();
+  }
+}
+
 function interact(): void {
   const s = state;
   const t = scene.target;
   if (!s || busy > 0 || !playing()) return;
-  const held = heldDevice();
-  if (held) {
-    const spot = placeTarget(s, held);
+  const heldDev = heldDevice();
+  if (heldDev) {
+    const spot = placeTarget(s, heldDev);
     if (!spot.ok) return;
-    held.at = spot.at;
+    heldDev.at = { gx: spot.gx, gy: spot.gy };
     placing = null;
     done(true, 'plant');
     return render();
   }
-  if (!t) return;
+  if (!t) {
+    if (held.kind === 'shovel') {
+      const tiles = W.digTiles(s, scene.player, FACING[scene.facing]);
+      if (tiles.length) {
+        done(R.digPlots(s, tiles), 'plant');
+        busy = R.shovelSpeed(s);
+      }
+    }
+    announce(R.claimAwards(s));
+    return render();
+  }
   if (t.kind === 'house') return openPanel({ kind: 'house' });
+  if (t.kind === 'shed') return openPanel({ kind: 'shed' });
+  if (t.kind === 'drop') {
+    const flower = R.pickUpDrop(s, t.id);
+    if (flower !== null) {
+      held = { kind: 'seed', flower };
+      done(true, 'pop');
+    }
+    return render();
+  }
   if (t.kind === 'water') {
     done(R.fillCan(s), 'water');
     return render();
@@ -288,26 +317,42 @@ function interact(): void {
     if (!order || !R.canFill(s, order)) return openPanel({ kind: 'order', id: t.id, remote: false });
     done(R.fillOrder(s, t.id), 'coin');
   } else {
-    if (!s.beds[t.index]) done(R.plant(s, t.index, selected), 'plant', POOR);
-    else {
-      const e = R.tend(s, t.index);
+    const p = s.plots[t.key];
+    if (!p) {
+      if (held.kind === 'seed') {
+        done(R.plant(s, t.key, held.flower), 'plant', 'No seeds left.');
+        ensureValidHeld(s);
+        busy = s.upgrades.clip ? 0.18 : 0.35;
+      } else if (held.kind === 'shovel') {
+        const tiles = W.digTiles(s, scene.player, FACING[scene.facing]);
+        if (tiles.length) {
+          done(R.digPlots(s, tiles), 'plant');
+          busy = R.shovelSpeed(s);
+        }
+      }
+    } else {
+      const e = R.tend(s, t.key, held.kind === 'can');
       if (!e) return;
       done(e, e.type === 'water' ? 'water' : 'pop');
+      busy = s.upgrades.clip ? 0.18 : 0.35;
     }
-    busy = s.upgrades.clip ? 0.2 : 0.45;
   }
   announce(R.claimAwards(s));
   render();
 }
 
-function cycleSeed(step: number): void {
+function cycleHeld(step: number): void {
   if (!state || placing || !playing()) return;
-  selected = (selected + step + state.unlocked) % state.unlocked;
+  const items = hotbarItems(state);
+  const idx = items.findIndex((it) =>
+    it.kind === held.kind && (it.kind !== 'seed' || (held.kind === 'seed' && it.flower === held.flower)),
+  );
+  held = items[(Math.max(0, idx) + step + items.length) % items.length];
   play('tap');
   render();
 }
 
-const HOUSE_TABS: readonly V.HouseTab[] = ['seeds', 'equipment', 'upgrades'];
+const HOUSE_TABS: readonly V.HouseTab[] = ['seeds', 'upgrades'];
 
 function cycleHouseTab(step: number): void {
   houseTab = HOUSE_TABS[(HOUSE_TABS.indexOf(houseTab) + step + HOUSE_TABS.length) % HOUSE_TABS.length];
@@ -332,11 +377,11 @@ function command(c: Command): void {
   if (c === 'bag' && panel.open && openKind?.kind === 'bag') panel.close();
   else if (playing()) {
     if (c === 'interact') interact();
-    else if (c === 'move') toggleMove();
+    else if (c === 'drop') dropHeldSeed();
     else if (c === 'back') cancelPlacing();
     else if (c === 'bag') openPanel({ kind: 'bag' });
-    else if (c === 'prevSeed') cycleSeed(-1);
-    else if (c === 'nextSeed') cycleSeed(1);
+    else if (c === 'prevSeed') cycleHeld(-1);
+    else if (c === 'nextSeed') cycleHeld(1);
   } else if (c === 'up') focusMove(-1);
   else if (c === 'down') focusMove(1);
   else if (c === 'prevSeed' && panel.open && openKind?.kind === 'house') cycleHouseTab(-1);
@@ -361,19 +406,40 @@ const actions: Record<string, (s: State, arg: string) => void> = {
   skip: (s, arg) => { done(R.skipOrder(s, Number(arg)), 'tap'); panel.close(); },
   open: (s) => { done(R.openShop(s), 'unlock'); (document.activeElement as HTMLElement | null)?.blur(); },
   sleep: (s) => done(R.sleep(s, rng), 'tap'),
-  buyBed: (s) => done(R.buyBed(s), 'unlock', POOR),
+  buySeed: (s, arg) => {
+    const flower = Number(arg);
+    const ok = R.buySeed(s, flower);
+    done(ok, 'coin', POOR);
+    if (ok) held = { kind: 'seed', flower };
+  },
   buyFlower: (s) => done(R.buyFlower(s), 'unlock', POOR),
+  buyShed: (s) => {
+    const ok = R.buyShed(s);
+    done(ok, 'unlock', POOR);
+    if (ok) toast('Garden Shed built! Walk right of the house to open it.');
+  },
   buyDevice: (s, arg) => {
     const ok = R.buyDevice(s, arg as DeviceType);
     done(ok, 'unlock', POOR);
-    if (ok) toast('Added to your inventory. Open 🎒 to place it.');
+    if (ok) toast('Stored in the Shed. Press Place to put it on the grid.');
   },
+  storeDevice: (s, arg) => done(R.storeDevice(s, Number(arg)), 'tap'),
   place: (s, arg) => {
     if (s.phase !== 'day') return toast('Open the shop first, then place it.');
     panel.close();
     startPlacing(s, Number(arg));
   },
   buyUp: (s, arg) => done(R.buyUpgrade(s, arg as UpgradeId), 'unlock', POOR),
+  hold: (_s, arg) => {
+    if (arg === 'hands' || arg === 'shovel' || arg === 'can') held = { kind: arg };
+    else if (arg.startsWith('seed:')) held = { kind: 'seed', flower: Number(arg.slice(5)) };
+    play('tap');
+  },
+  equipSeed: (_s, arg) => {
+    held = { kind: 'seed', flower: Number(arg) };
+    panel.close();
+    play('tap');
+  },
 };
 
 document.addEventListener('click', (event) => {
@@ -385,7 +451,6 @@ document.addEventListener('click', (event) => {
   if (act === 'newGame') {
     if (state && !confirm('Start over? This replaces your current progress.')) return;
     state = newGame();
-    selected = 0;
     inMenu = false;
     resetScene();
     save();
@@ -395,7 +460,7 @@ document.addEventListener('click', (event) => {
   else if (act === 'burger') return openPanel({ kind: 'menu' });
   else if (act === 'bag') return openPanel({ kind: 'bag' });
   else if (act === 'showOrder') return openPanel({ kind: 'order', id: Number(arg), remote: true });
-  else if (act === 'guide' || act === 'house') return openPanel({ kind: act as 'guide' | 'house' });
+  else if (act === 'guide' || act === 'house' || act === 'shed') return openPanel({ kind: act });
   else if (act === 'houseTab') { houseTab = arg as V.HouseTab; play('tap'); $('panel-body').scrollTop = 0; }
   else if (act === 'close') panel.close();
   else if (act === 'export') exportSave();
@@ -406,18 +471,14 @@ document.addEventListener('click', (event) => {
   render();
 });
 
-// Pointer events let a second finger press these while the first holds the joystick.
 $('interact').addEventListener('pointerdown', (e) => { e.preventDefault(); interact(); });
-$('seed').addEventListener('pointerdown', (e) => { e.preventDefault(); cycleSeed(1); });
-$('move').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleMove(); });
-$('move').addEventListener('click', (e) => { if (e.detail === 0) toggleMove(); });
-// Keyboard and screen readers send a click with no pointer.
+$('drop').addEventListener('pointerdown', (e) => { e.preventDefault(); dropHeldSeed(); });
+$('move').addEventListener('pointerdown', (e) => { e.preventDefault(); cancelPlacing(); save(); render(); });
 $('interact').addEventListener('click', (e) => { if (e.detail === 0) interact(); });
-$('seed').addEventListener('click', (e) => { if (e.detail === 0) cycleSeed(1); });
+$('drop').addEventListener('click', (e) => { if (e.detail === 0) dropHeldSeed(); });
+$('move').addEventListener('click', (e) => { if (e.detail === 0) { cancelPlacing(); save(); render(); } });
 
-// The day can't be dismissed with Escape; it needs a button.
 dayDialog.addEventListener('cancel', (e) => e.preventDefault());
-// Some browsers close it on a second Escape anyway, so reopen it if the game still needs it.
 dayDialog.addEventListener('close', () => render());
 panel.addEventListener('close', () => { openKind = null; render(); });
 
@@ -440,7 +501,6 @@ $<HTMLInputElement>('import').addEventListener('change', async (event) => {
     const imported = parseSave(await file.text());
     if (state && !confirm('Replace your current progress with this save?')) return;
     state = imported;
-    selected = 0;
     resetScene();
     save();
     toast('Save imported.');
@@ -451,7 +511,6 @@ $<HTMLInputElement>('import').addEventListener('change', async (event) => {
   render();
 });
 
-/** Sizes the canvas in whole game pixels so the art stays crisp. */
 function draw(s: State): void {
   const { clientWidth: cw, clientHeight: ch } = canvas;
   if (!cw || !ch) return;
@@ -465,7 +524,6 @@ function draw(s: State): void {
   ctx.imageSmoothingEnabled = false;
   const follow = (at: number, view: number, size: number, extra: number) =>
     view >= size + extra ? (size + extra - view) / 2 : Math.min(size + extra - view, Math.max(0, at - view / 2));
-  // Extra room below lets the stall and road scroll above the on-screen controls.
   const camX = Math.round(follow(scene.player.x, vw, W.WORLD.w, 0));
   const camY = Math.round(follow(scene.player.y, vh, W.WORLD.h, Math.ceil(170 / scale)));
   ctx.setTransform(1, 0, 0, 1, -camX, -camY);
@@ -476,7 +534,6 @@ function draw(s: State): void {
 let last = performance.now();
 let sinceSave = 0;
 function frame(now: number): void {
-  // Capped so a sleeping phone or hidden tab doesn't skip the day ahead.
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
   const direction = input.poll();
@@ -496,13 +553,16 @@ function frame(now: number): void {
           : (direction.y < 0 ? 'up' : 'down');
       }
       // A placed pump tops the can up on the way past.
-      const pumped = s.devices.some((d) => d.type === 'pump' && typeof d.at === 'object' && d.at !== null
-        && Math.hypot(d.at.x - scene.player.x, d.at.y - scene.player.y) < 24);
+      const pumped = s.devices.some((d) => {
+        if (d.type !== 'pump' || !d.at) return false;
+        const center = W.tileCenter(d.at.gx, d.at.gy);
+        return Math.hypot(center.x - scene.player.x, center.y - scene.player.y) < 24;
+      });
       if (pumped && R.fillCan(s)) play('water');
       announce([...R.tick(s, dt, rng), ...R.claimAwards(s)]);
       if (s.upgrades.bot) {
-        const bed = W.moveHelper(s, scene.helper, dt);
-        if (bed !== null && R.tend(s, bed)) {
+        const key = W.moveHelper(s, scene.helper, dt);
+        if (key !== null && R.tend(s, key, false)) {
           play('pop');
           save();
         }
@@ -520,15 +580,20 @@ function frame(now: number): void {
     }
     seat(s);
     scene.target = s.phase === 'day' ? W.nearest(scene.player, FACING[scene.facing], W.spots(s, scene.slots)) : null;
-    const near = scene.target?.kind === 'house' || scene.target?.kind === 'stall' ? scene.target.kind : null;
+    const near = scene.target?.kind === 'house' || scene.target?.kind === 'stall' || scene.target?.kind === 'shed'
+      ? scene.target.kind
+      : null;
     if (near !== autoOpened) autoOpened = null;
     if (near && playing() && !placing && autoOpened !== near) {
       autoOpened = near;
       openPanel({ kind: near });
     }
-    const held = heldDevice();
-    scene.ghost = held && s.phase === 'day' ? { type: held.type, ...placeTarget(s, held) } : null;
-    scene.plotMarks = held && DEVICES[held.type].onPlot ? W.BEDS.slice(0, s.beds.length).filter((_, i) => !R.deviceOnPlot(s, i)) : [];
+    const heldDev = heldDevice();
+    scene.ghost = heldDev && s.phase === 'day' ? { type: heldDev.type, ...placeTarget(s, heldDev) } : null;
+    scene.digPreview = !heldDev && held.kind === 'shovel' && s.phase === 'day'
+      ? W.digTiles(s, scene.player, FACING[scene.facing])
+      : [];
+    scene.holdingCan = held.kind === 'can';
     render();
     draw(s);
   }

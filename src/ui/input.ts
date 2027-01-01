@@ -1,6 +1,6 @@
 import type { Point } from '../game/world';
 
-export type Command = 'interact' | 'bag' | 'move' | 'prevSeed' | 'nextSeed' | 'back' | 'up' | 'down';
+export type Command = 'interact' | 'bag' | 'move' | 'drop' | 'prevSeed' | 'nextSeed' | 'back' | 'up' | 'down';
 
 const KEYS: Record<string, Point> = {
   KeyW: { x: 0, y: -1 }, ArrowUp: { x: 0, y: -1 }, KeyS: { x: 0, y: 1 }, ArrowDown: { x: 0, y: 1 },
@@ -72,6 +72,8 @@ export function createInput(stick: HTMLElement, knob: HTMLElement, run: (c: Comm
       if (!e.repeat) run('interact');
     } else if (e.code === 'KeyM') {
       if (!e.repeat) run('move');
+    } else if (e.code === 'KeyG') {
+      if (!e.repeat) run('drop');
     } else if (e.code === 'Escape') run('back');
     else if (e.code === 'KeyQ') run('prevSeed');
     else if (e.code === 'KeyR') run('nextSeed');

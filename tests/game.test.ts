@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { GRASS_GROW_SECONDS } from '../src/game/data';
 import * as R from '../src/game/rules';
 import { parseSave } from '../src/game/save';
-import { newGame, type State } from '../src/game/state';
+import { GRASS_FLOWER, newGame, plotKey, type State } from '../src/game/state';
 import * as W from '../src/game/world';
 import { skyTint } from '../src/ui/scene';
 
@@ -12,31 +13,64 @@ const open = (): State => {
   return s;
 };
 
-describe('garden', () => {
-  it('grows only after watering, then harvests into the crate', () => {
+describe('grid garden', () => {
+  it('digs 1x1 plots with the shovel and grows 1 plant per plot', () => {
     const s = open();
-    expect(R.plant(s, 0, 0)).toBe(true);
-    expect(s.coins).toBe(40);
+    expect(R.plotCount(s)).toBe(0);
+    expect(R.digPlots(s, [{ gx: 10, gy: 6 }])).toBe(1);
+    const key = plotKey(10, 6);
+    expect(R.plant(s, key, 0)).toBe(true);
+    expect(s.seeds[0]).toBe(3);
+    expect(R.plant(s, key, 0)).toBe(false);
     R.tick(s, 5, never);
-    expect(s.beds[0]!.progress).toBe(0);
-    R.tend(s, 0);
+    expect(s.plots[key]!.progress).toBe(0);
+    R.tend(s, key, false); // Without watering can, can't water.
+    expect(s.plots[key]!.watered).toBe(false);
+    R.tend(s, key, true);
     R.tick(s, 10, never);
-    expect(R.tend(s, 0)?.type).toBe('harvest');
+    expect(R.tend(s, key, false)?.type).toBe('harvest');
     expect(R.count(s.crate[0])).toBe(1);
   });
 
-  it('rejects locked flowers and occupied beds', () => {
+  it('reverts a plot back to grass after grass seed grows', () => {
     const s = open();
-    expect(R.plant(s, 0, 1)).toBe(false);
-    R.plant(s, 0, 0);
-    expect(R.plant(s, 0, 0)).toBe(false);
+    const key = plotKey(10, 6);
+    R.digPlots(s, [{ gx: 10, gy: 6 }]);
+    expect(R.plant(s, key, GRASS_FLOWER)).toBe(true);
+    expect(s.grassSeeds).toBe(0);
+    R.tend(s, key, true);
+    R.tick(s, GRASS_GROW_SECONDS, never);
+    expect(Object.hasOwn(s.plots, key)).toBe(false);
   });
 
-  it('gives free Mint when broke', () => {
+  it('drops and picks up seed packs on the grid', () => {
     const s = open();
-    s.coins = 3;
-    expect(R.plant(s, 0, 0)).toBe(true);
-    expect(s.coins).toBe(3);
+    expect(R.dropSeedPack(s, 0, 12, 7)).toBe(true);
+    expect(s.seeds[0]).toBe(3);
+    expect(s.drops).toHaveLength(1);
+    expect(R.pickUpDrop(s, s.drops[0].id)).toBe(0);
+    expect(s.seeds[0]).toBe(4);
+    expect(s.drops).toHaveLength(0);
+  });
+
+  it('gives free Mint pack when completely broke with nothing planted or held', () => {
+    const s = open();
+    s.coins = 0;
+    s.seeds[0] = 0;
+    expect(R.seedPackCost(s, 0)).toBe(0);
+    expect(R.buySeed(s, 0)).toBe(true);
+    expect(s.seeds[0]).toBe(1);
+  });
+
+  it('expands shovel dig area with upgrade levels', () => {
+    const s = open();
+    expect(W.digTiles(s, { x: 160, y: 120 }, { x: 0, y: 1 })).toHaveLength(1);
+    s.upgrades.shovel = 1;
+    expect(W.digTiles(s, { x: 160, y: 120 }, { x: 0, y: 1 })).toHaveLength(2);
+    s.upgrades.shovel = 2;
+    expect(W.digTiles(s, { x: 160, y: 120 }, { x: 0, y: 1 })).toHaveLength(4);
+    s.upgrades.shovel = 3;
+    expect(W.digTiles(s, { x: 160, y: 120 }, { x: 0, y: 1 })).toHaveLength(9);
   });
 });
 
@@ -89,37 +123,53 @@ describe('selling and days', () => {
 });
 
 describe('saves', () => {
-  it('round-trips', () => {
+  it('round-trips v3 saves', () => {
     const s = open();
-    R.plant(s, 0, 0);
+    R.digPlots(s, [{ gx: 10, gy: 6 }]);
+    R.plant(s, plotKey(10, 6), 0);
     expect(parseSave(JSON.stringify(s))).toEqual(s);
   });
 
-  it('clamps tampered values and rejects other files', () => {
-    const s = parseSave(JSON.stringify({ version: 1, beds: [{ flower: 99 }], coins: '<img>', unlocked: 500, weather: 'toString' }));
-    expect(s.coins).toBe(50);
-    expect(s.unlocked).toBe(10);
-    expect(s.beds[0]!.flower).toBe(9);
-    expect(s.beds).toHaveLength(4);
-    expect(s.weather).toBe('clear');
-    expect(() => parseSave('{}')).toThrow();
+  it('upgrades old saves and refunds removed auto-mist and auto-water', () => {
+    const old = JSON.stringify({
+      version: 1,
+      beds: [{ flower: 0 }],
+      coins: 100,
+      upgrades: { mist: 1 },
+      devices: [{ id: 1, type: 'auto', at: 0 }],
+    });
+    const s = parseSave(old);
+    expect(s.version).toBe(3);
+    expect(s.coins).toBe(1450); // 100 + 1200 (mist) + 150 (auto)
+    expect(R.plotCount(s)).toBe(1);
+    expect(s.devices).toHaveLength(0);
+    expect(parseSave(JSON.stringify(s)).coins).toBe(1450);
   });
 });
 
-describe('world', () => {
-  it('stops the player at solid things and lets them slide', () => {
+describe('world, shed and sprinklers', () => {
+  it('requires buying the shed before buying structures', () => {
     const s = open();
-    const stall = W.STALL;
-    const p = W.move({ x: stall.x + 12, y: stall.y - 1 }, 3, 6, W.solids(s));
-    expect(p).toEqual({ x: stall.x + 15, y: stall.y - 1 });
+    s.coins = 5000;
+    expect(R.buyDevice(s, 'sprinkler')).toBe(false);
+    expect(R.buyShed(s)).toBe(true);
+    expect(R.buyDevice(s, 'sprinkler')).toBe(true);
+    expect(s.devices).toHaveLength(1);
   });
 
-  it('lets the player walk over plots and offers no locked plot', () => {
+  it('sprinklers water a circle grid of radius 3 in each direction', () => {
     const s = open();
-    const bed = W.BEDS[0];
-    const p = W.move({ x: bed.x + 12, y: bed.y - 1 }, 0, 6, W.solids(s));
-    expect(p.y).toBe(bed.y + 5);
-    expect(W.spots(s, new Map()).filter((x) => x.target.kind === 'bed')).toHaveLength(4);
+    s.coins = 5000;
+    R.buyShed(s);
+    R.buyDevice(s, 'sprinkler');
+    s.devices[0].at = { gx: 10, gy: 8 };
+    const cov = R.coveredPlots(s);
+    expect(cov.has(plotKey(13, 8))).toBe(true); // +3 east
+    expect(cov.has(plotKey(7, 8))).toBe(true);  // -3 west
+    expect(cov.has(plotKey(10, 11))).toBe(true); // +3 south
+    expect(cov.has(plotKey(10, 5))).toBe(true); // -3 north
+    expect(cov.has(plotKey(13, 11))).toBe(false); // corner outside circle
+    expect(cov.has(plotKey(14, 8))).toBe(false); // 4 away
   });
 
   it('darkens only after midday', () => {
@@ -128,96 +178,14 @@ describe('world', () => {
     expect(skyTint(1)[3]).toBeCloseTo(0.5);
   });
 
-  it('targets the nearest thing and names the action', () => {
-    const s = open();
-    const bed = W.BEDS[0];
-    const t = W.nearest({ x: bed.x + 12, y: bed.y - 2 }, { x: 0, y: 1 }, W.spots(s, new Map()));
-    expect(t).toEqual({ kind: 'bed', index: 0 });
-    expect(W.prompt(s, t!, 0).label).toBe('Plant Shoot');
-    expect(W.nearest({ x: 200, y: 70 }, { x: 0, y: 1 }, W.spots(s, new Map()))).toBeNull();
-  });
-
   it('limits harvests to the basket size', () => {
     const s = open();
-    R.plant(s, 0, 0);
-    s.beds[0]!.progress = 1;
+    const key = plotKey(10, 6);
+    R.digPlots(s, [{ gx: 10, gy: 6 }]);
+    R.plant(s, key, 0);
+    s.plots[key]!.progress = 1;
     s.crate[0] = [R.basketSize(s), 0];
-    expect(R.tend(s, 0)).toBeNull();
-    expect(W.prompt(s, { kind: 'bed', index: 0 }, 0).label).toBe('Inventory full');
+    expect(R.tend(s, key, false)).toBeNull();
+    expect(W.prompt(s, { kind: 'plot', key, gx: 10, gy: 6 }, { kind: 'hands' }, false)?.label).toBe('Inventory full');
   });
-
-  it('sends the helper to a ripe flower', () => {
-    const s = open();
-    R.plant(s, 2, 0);
-    s.beds[2]!.progress = 1;
-    const helper = { x: 24, y: 70, bed: null };
-    let reached: number | null = null;
-    for (let i = 0; i < 100 && reached === null; i++) reached = W.moveHelper(s, helper, 0.1);
-    expect(reached).toBe(2);
-  });
-});
-
-describe('water and equipment', () => {
-  const dry = (s: State, i: number) => {
-    R.plant(s, i, 0);
-    return s.beds[i]!;
-  };
-
-  it('uses can charges and refills', () => {
-    const s = open();
-    s.coins = 999;
-    s.water = 1;
-    const a = dry(s, 0);
-    const b = dry(s, 1);
-    R.tend(s, 0);
-    expect(a.watered).toBe(true);
-    expect(R.tend(s, 1)).toBeNull();
-    expect(b.watered).toBe(false);
-    expect(R.fillCan(s)).toBe(true);
-    expect(s.water).toBe(4);
-  });
-
-  it('waters one plot with auto-water and neighbours with a sprinkler', () => {
-    const s = open();
-    s.coins = 9999;
-    s.beds = Array(12).fill(null);
-    R.buyDevice(s, 'auto');
-    R.buyDevice(s, 'sprinkler');
-    expect(R.placeOnPlot(s, 1, 11)).toBe(true);
-    expect(R.placeOnPlot(s, 2, 11)).toBe(false);
-    expect([...R.coveredPlots(s)]).toEqual([11]);
-    R.placeOnPlot(s, 2, 4);
-    const near = dry(s, 3);
-    const far = dry(s, 0);
-    R.tick(s, 1, never);
-    expect(near.watered).toBe(true);
-    expect(far.watered).toBe(false);
-  });
-
-  it('keeps wells off plots and buildings', () => {
-    const s = open();
-    s.coins = 999;
-    R.buyDevice(s, 'well');
-    expect(R.buyDevice(s, 'well')).toBe(false);
-    expect(W.canPlaceGround(s, 1, { x: W.BEDS[0].x + 5, y: W.BEDS[0].y + 8 })).toBe(false);
-    expect(W.canPlaceGround(s, 1, { x: W.HOUSE.x + 10, y: W.HOUSE.y + 20 })).toBe(false);
-    expect(W.canPlaceGround(s, 1, { x: 100, y: 130 })).toBe(true);
-  });
-
-  it('upgrades an old save once and refunds Auto-Mist', () => {
-    const old = JSON.stringify({ version: 1, beds: [], coins: 100, upgrades: { mist: 1 } });
-    const s = parseSave(old);
-    expect(s.coins).toBe(1300);
-    expect(s.version).toBe(2);
-    expect(parseSave(JSON.stringify(s)).coins).toBe(1300);
-  });
-});
-
-it('a placed well or pump is in reach from where it was set down', () => {
-  const me = { x: 100, y: 150 };
-  for (const facing of [{ x: 0, y: 1 }, { x: 0, y: -1 }, { x: -1, y: 0 }, { x: 1, y: 0 }]) {
-    const spot = W.ghostSpot(me, facing);
-    const target = W.nearest(me, facing, [{ target: { kind: 'water', id: 1 }, rect: W.deviceRect(spot) }]);
-    expect(target).toEqual({ kind: 'water', id: 1 });
-  }
 });

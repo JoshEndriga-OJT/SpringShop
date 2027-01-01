@@ -1,4 +1,7 @@
-import { FLOWERS, START_BEDS, START_COINS, UPGRADE_IDS, type DeviceType, type PriceLevel, type UpgradeId, type Weather } from './data';
+import { FLOWERS, START_COINS, UPGRADE_IDS, type DeviceType, type PriceLevel, type UpgradeId, type Weather } from './data';
+
+/** `flower` is a flower index, or `-1` for a grass seed that reverts the plot to grass. */
+export const GRASS_FLOWER = -1;
 
 export interface Plant {
   flower: number;
@@ -27,18 +30,43 @@ export interface DayReport {
   fee: number;
 }
 
-/** `at` is a plot number, a ground position, or null while it is in the inventory. */
+/** `at` is a grid cell `{ gx, gy }`, or null while stored in the shed. */
 export interface Device {
   id: number;
   type: DeviceType;
-  at: number | { x: number; y: number } | null;
+  at: { gx: number; gy: number } | null;
 }
 
+/** A seed pack lying on a grass or plot tile. */
+export interface SeedDrop {
+  id: number;
+  flower: number; // 0..FLOWERS.length-1, or GRASS_FLOWER (-1)
+  qty: number;
+  gx: number;
+  gy: number;
+}
+
+export type HeldItem =
+  | { kind: 'hands' }
+  | { kind: 'shovel' }
+  | { kind: 'can' }
+  | { kind: 'seed'; flower: number };
+
 export interface State {
-  version: 2;
+  version: 3;
   water: number;
+  shed: boolean;
   devices: Device[];
   nextDeviceId: number;
+  /** Map of `"gx,gy"` -> Plant or null (empty dug 1x1 plot). */
+  plots: Record<string, Plant | null>;
+  /** Seed packs carried in inventory, indexed by flower id. */
+  seeds: number[];
+  /** Grass seed packs carried in inventory. */
+  grassSeeds: number;
+  /** Seed packs dropped on the ground grid. */
+  drops: SeedDrop[];
+  nextDropId: number;
   coins: number;
   day: number;
   phase: 'morning' | 'day' | 'evening';
@@ -46,7 +74,6 @@ export interface State {
   weather: Weather;
   popular: number;
   unlocked: number;
-  beds: (Plant | null)[];
   upgrades: Record<UpgradeId, number>;
   crate: Stock[];
   stall: Stock[];
@@ -66,16 +93,31 @@ export interface State {
   hints: boolean;
 }
 
+export const plotKey = (gx: number, gy: number): string => `${gx},${gy}`;
+
+export function parsePlotKey(key: string): { gx: number; gy: number } {
+  const [x, y] = key.split(',');
+  return { gx: Number(x), gy: Number(y) };
+}
+
 export const emptyStocks = (): Stock[] => FLOWERS.map(() => [0, 0]);
 
 export const emptyReport = (): DayReport => ({ sales: 0, orders: 0, quick: 0, sold: 0, picked: 0, wilted: 0, fee: 0 });
 
 export function newGame(): State {
+  const seeds = FLOWERS.map(() => 0);
+  seeds[0] = 4; // Starter Mint Shoot seed pack so players can plant right away.
   return {
-    version: 2,
+    version: 3,
     water: 4,
+    shed: false,
     devices: [],
     nextDeviceId: 1,
+    plots: {},
+    seeds,
+    grassSeeds: 1,
+    drops: [],
+    nextDropId: 1,
     coins: START_COINS,
     day: 1,
     phase: 'morning',
@@ -83,7 +125,6 @@ export function newGame(): State {
     weather: 'clear',
     popular: 0,
     unlocked: 1,
-    beds: Array<Plant | null>(START_BEDS).fill(null),
     upgrades: Object.fromEntries(UPGRADE_IDS.map((id) => [id, 0])) as Record<UpgradeId, number>,
     crate: emptyStocks(),
     stall: emptyStocks(),
