@@ -27,11 +27,12 @@ small { display: block; color: #d3c6e8; font-size: 13px; }
 header { display: flex; align-items: center; gap: 8px; padding: 8px; border-bottom: 3px solid #8b76b8; }
 .spacer { flex: 1; }
 .icon { background: #3d2b57; border: 2px solid #8b76b8; border-radius: 4px; width: 38px; height: 38px; }
-#dial { width: 34px; height: 34px; border-radius: 50%; border: 3px solid #fff8ec; overflow: hidden; flex: none; position: relative; }
-#dial i { position: absolute; inset: 0; background: linear-gradient(#7cc8ff 50%, #2b2466 50%); }
-#dial b { position: absolute; left: 0; right: 0; text-align: center; font-size: 12px; line-height: 13px; }
-#dial b:first-child { top: 1px; color: #ffd95c; }
-#dial b:last-child { bottom: 1px; color: #fff8ec; transform: rotate(180deg); }
+#dial { width: 40px; height: 23px; border-radius: 20px 20px 0 0; border: 3px solid #fff8ec; overflow: hidden; flex: none; position: relative; }
+#dial::after { content: ''; position: absolute; top: 0; left: 50%; width: 2px; height: 3px; transform: translateX(-50%); background: #fff8ec; }
+#dial i { position: absolute; left: 0; top: 0; width: 34px; height: 34px; background: linear-gradient(#7cc8ff 50%, #2b2466 50%); }
+#dial b { position: absolute; left: 0; right: 0; text-align: center; font-size: 11px; line-height: 11px; }
+#dial b:first-child { top: 3px; color: #ffd95c; }
+#dial b:last-child { bottom: 3px; color: #fff8ec; transform: rotate(180deg); }
 #stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 #world { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: pixelated; touch-action: none; }
 #hint { position: absolute; bottom: 160px; left: 8px; right: 8px; margin: 0; padding: 6px 10px; text-align: center; background: #2a1b3dee; border: 2px solid #8fe3ff; border-radius: 4px; pointer-events: none; }
