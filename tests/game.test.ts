@@ -187,4 +187,17 @@ describe('world, shed and sprinklers', () => {
     expect(skyTint(0.75)[3]).toBeCloseTo(0.24);
     expect(skyTint(1)[3]).toBeCloseTo(0.5);
   });
+
+  it('tracks and shifts a 2-day weather forecast', () => {
+    const s = newGame();
+    expect(s.forecast).toHaveLength(2);
+    const tomorrow = s.forecast[0];
+    const dayAfter = s.forecast[1];
+    R.openShop(s);
+    R.endDay(s);
+    R.sleep(s, () => 0.1); // rain
+    expect(s.weather).toBe(tomorrow);
+    expect(s.forecast[0]).toBe(dayAfter);
+    expect(s.forecast[1]).toBe('rain');
+  });
 });

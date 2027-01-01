@@ -164,6 +164,10 @@ export function parseSave(text: string): State {
     phase: raw.phase === 'day' || raw.phase === 'evening' ? raw.phase : 'morning',
     timeLeft: num(raw.timeLeft, 0, 0, DAY_SECONDS),
     weather: typeof raw.weather === 'string' && Object.hasOwn(WEATHER, raw.weather) ? (raw.weather as State['weather']) : 'clear',
+    forecast: Array.from({ length: 2 }, (_, i) => {
+      const f = list(raw.forecast)[i];
+      return typeof f === 'string' && Object.hasOwn(WEATHER, f) ? (f as State['weather']) : (i === 0 ? 'clear' : 'sun');
+    }),
     popular: int(raw.popular, 0, 0, unlocked - 1),
     unlocked,
     stall: stocks(raw.stall),

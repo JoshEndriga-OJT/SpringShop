@@ -145,10 +145,14 @@ function render(): void {
 
   html($('coins'), V.coin(s.coins));
   const w = WEATHER[s.weather];
-  html($('status'), `Day ${s.day} <span title="${w.name}">${w.icon}</span>`);
-  const dayUsed = s.phase === 'day' ? 1 - s.timeLeft / DAY_SECONDS : s.phase === 'evening' ? 1 : 0;
-  ($('dial').firstElementChild as HTMLElement).style.transform = `rotate(${Math.round(dayUsed * 180)}deg)`;
-  $('dial').setAttribute('aria-label', dayUsed < 0.5 ? 'Morning' : dayUsed < 0.75 ? 'Afternoon' : 'Evening');
+  html($('status'), s.upgrades.weather ? `Day ${s.day} <span title="${w.name}">${w.icon}</span>` : `Day ${s.day}`);
+  const hasClock = s.upgrades.clock > 0;
+  $('dial').hidden = !hasClock;
+  if (hasClock) {
+    const dayUsed = s.phase === 'day' ? 1 - s.timeLeft / DAY_SECONDS : s.phase === 'evening' ? 1 : 0;
+    ($('dial').firstElementChild as HTMLElement).style.transform = `rotate(${Math.round(dayUsed * 180)}deg)`;
+    $('dial').setAttribute('aria-label', dayUsed < 0.5 ? 'Morning' : dayUsed < 0.75 ? 'Afternoon' : 'Evening');
+  }
   html($('hint'), V.hint(s));
   html($('orderlist'), V.orderList(s));
   html($('hotbar'), V.hotbar(s));

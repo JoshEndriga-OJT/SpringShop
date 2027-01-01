@@ -72,6 +72,8 @@ export interface State {
   phase: 'morning' | 'day' | 'evening';
   timeLeft: number;
   weather: Weather;
+  /** Upcoming 2 days of weather shown by the Weather Report upgrade. */
+  forecast: Weather[];
   popular: number;
   unlocked: number;
   upgrades: Record<UpgradeId, number>;
@@ -124,6 +126,7 @@ export function newGame(): State {
     phase: 'morning',
     timeLeft: 0,
     weather: 'clear',
+    forecast: ['clear', 'sun'],
     popular: 0,
     unlocked: 1,
     upgrades: Object.fromEntries(UPGRADE_IDS.map((id) => [id, 0])) as Record<UpgradeId, number>,

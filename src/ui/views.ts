@@ -169,9 +169,16 @@ export function guide(s: State): string {
 
 export function morning(s: State): string {
   const w = WEATHER[s.weather];
-  return `<h2>Day ${s.day}</h2><p class="big">${w.icon} ${w.name}</p><p>${w.info}</p>
+  const weatherBlock = s.upgrades.weather
+    ? `<p class="big">${w.icon} ${w.name}</p><p>${w.info}</p>
+      <div class="forecast">${s.forecast.slice(0, 2).map((f, i) => {
+        const d = WEATHER[f];
+        return `<span><small>Day ${s.day + i + 1}</small>${d.icon} ${d.name}</span>`;
+      }).join('')}</div>`
+    : '';
+  return `<h2>Day ${s.day}</h2>${weatherBlock}
     <p class="popular">${flowerIcon(s.popular)} <b>${FLOWERS[s.popular].name}</b> is popular today: it sells for 25% more.</p>
-    <div class="footer">${button('open', 'Open the shop', '', false, 'wide')}${button('house', 'House', '', false, 'ghost wide')}${button('menu', 'Main menu', '', false, 'ghost wide')}</div>`;
+    <div class="footer">${button('open', 'Open the shop', '', false, 'wide')}${button('menu', 'Main menu', '', false, 'ghost wide')}</div>`;
 }
 
 export function evening(s: State): string {

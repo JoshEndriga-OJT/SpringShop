@@ -357,10 +357,19 @@ export function buyUpgrade(s: State, id: UpgradeId): boolean {
   return true;
 }
 
-export function prepareMorning(s: State, rng: Rng): void {
+function rollWeather(rng: Rng): Weather {
   const roll = rng();
-  const weather: Weather = s.day === 1 ? 'clear' : roll < 0.25 ? 'rain' : roll < 0.5 ? 'sun' : 'clear';
-  s.weather = weather;
+  return roll < 0.25 ? 'rain' : roll < 0.5 ? 'sun' : 'clear';
+}
+
+export function prepareMorning(s: State, rng: Rng): void {
+  if (!Array.isArray(s.forecast)) s.forecast = [];
+  if (s.day === 1) {
+    s.weather = 'clear';
+  } else {
+    s.weather = s.forecast.shift() ?? rollWeather(rng);
+  }
+  while (s.forecast.length < 2) s.forecast.push(rollWeather(rng));
   s.popular = Math.floor(rng() * s.unlocked);
 }
 

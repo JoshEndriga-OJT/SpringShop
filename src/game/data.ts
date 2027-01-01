@@ -31,7 +31,7 @@ export const FLOWERS: readonly Flower[] = [
 ];
 
 export type UpgradeId =
-  | 'shovel' | 'sprinkler' | 'raincoat' | 'soil' | 'clip' | 'can' | 'bot' | 'boots'
+  | 'shovel' | 'sprinkler' | 'raincoat' | 'clock' | 'weather' | 'soil' | 'clip' | 'can' | 'bot' | 'boots'
   | 'shelf' | 'awning' | 'ribbon'
   | 'pots' | 'lantern' | 'gnome' | 'fountain';
 
@@ -46,6 +46,8 @@ export const UPGRADES: Record<UpgradeId, Upgrade> = {
   shovel: { name: 'Shovel', info: 'Dig faster and more 1×1 tiles at once', group: 'Gear', prices: [180, 550, 1400] },
   sprinkler: { name: 'Sprinkler Radius', info: 'Waters a wider circle (1 → 2 → 3 tiles)', group: 'Gear', prices: [450, 1200] },
   raincoat: { name: 'Raincoat', info: 'Auto-worn on rainy days to keep full speed', group: 'Gear', prices: [350] },
+  clock: { name: 'Clock', info: 'Shows the time-of-day dial in the header', group: 'Gear', prices: [180] },
+  weather: { name: 'Weather Report', info: 'Shows today and the next 2 days of weather', group: 'Gear', prices: [220] },
   soil: { name: 'Rich Soil', info: '10% shorter grow time per level', group: 'Gear', prices: [200, 600, 1800, 4500] },
   clip: { name: 'Quick Tools', info: 'Garden actions are twice as fast', group: 'Gear', prices: [500] },
   can: { name: 'Bigger Can', info: '+4 waterings per fill', group: 'Gear', prices: [100, 400, 1200] },
