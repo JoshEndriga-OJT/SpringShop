@@ -1,4 +1,4 @@
-import { DAY_SECONDS, TILE, type DeviceType } from '../game/data';
+import { DAY_SECONDS, FLOWERS, TILE, type DeviceType } from '../game/data';
 import * as R from '../game/rules';
 import { GRASS_FLOWER, parsePlotKey, type State } from '../game/state';
 import { FOUNTAIN, helperWorkTime, HOUSE, POND, SHED, SPOTS, STALL, TREES, WORLD, type Helper, type Point, type Rect, type Target, type TilePos } from '../game/world';
@@ -177,8 +177,16 @@ function groundDrops(ctx: Ctx, s: State, time: number): void {
       box(ctx, '#9fb3d9', x + 2, y + 1, 4, 2);
       box(ctx, '#bfeeff', x + 8, y + 2, 1, 1);
     } else if (d.kind === 'product') {
-      // Harvested flower lying on the grass.
-      flower(ctx, d.flower ?? 0, 3, d.gx * TILE + TILE / 2, d.gy * TILE + 12 + bob);
+      // Wrapped cut-flower bouquet so dropped products look distinct from planted flowers.
+      const col = FLOWERS[d.flower ?? 0]?.color ?? '#ff8fb1';
+      box(ctx, '#3a2233', x + 2, y + 4, 6, 6);
+      box(ctx, '#f2e0c4', x + 3, y + 5, 4, 4); // paper cone wrap
+      box(ctx, '#2f9e57', x + 2, y + 2, 6, 3); // leaf collar
+      box(ctx, '#3a2233', x + 1, y - 1, 8, 4);
+      box(ctx, col, x + 2, y, 6, 3); // bloom color
+      box(ctx, '#fff8ec', x + 3, y, 2, 1); // highlight
+      box(ctx, '#e8506e', x + 3, y + 6, 4, 1); // ribbon tie
+      box(ctx, '#ffd95c', x + 4, y + 6, 2, 1); // knot
       if (d.qty > 1) {
         ctx.font = '7px "Pixelify Sans", monospace';
         ctx.fillStyle = '#fff8ec';
