@@ -1,6 +1,6 @@
 import { AWARDS, DAY_SECONDS, DEVICES, DEVICE_TYPES, FLOWERS, PRICES, TILE, UPGRADES, UPGRADE_IDS, WEATHER } from './data';
 import { STREAK_SECONDS } from './rules';
-import { emptyReport, GRASS_FLOWER, newGame, plotKey, type Device, type Plant, type SeedDrop, type State, type Stock } from './state';
+import { emptyReport, GRASS_FLOWER, newGame, plotKey, type Device, type GroundDrop, type HeldItem, type Plant, type State, type Stock } from './state';
 
 export const SAVE_KEY = 'springshop.save.v1';
 
@@ -66,10 +66,21 @@ function devices(v: unknown): Device[] {
   return out;
 }
 
+function parseHeld(v: unknown, unlocked: number): HeldItem {
+  if (!isObj(v)) return { kind: 'hands' };
+  if (v.kind === 'shovel' || v.kind === 'can') return { kind: v.kind };
+  if (v.kind === 'seed') {
+    const flower = v.flower === GRASS_FLOWER ? GRASS_FLOWER : int(v.flower, 0, 0, unlocked - 1);
+    const qty = int(v.qty, 1, 1, 1e5);
+    return { kind: 'seed', flower, qty };
+  }
+  return { kind: 'hands' };
+}
+
 /** Rebuilds a state field by field, so edited or imported saves can't inject bad values. */
 export function parseSave(text: string): State {
   const raw: unknown = JSON.parse(text);
-  if (!isObj(raw) || (raw.version !== 1 && raw.version !== 2 && raw.version !== 3)) {
+  if (!isObj(raw) || (raw.version !== 1 && raw.version !== 2 && raw.version !== 3 && raw.version !== 4)) {
     throw new Error('Not a Spring Shop save');
   }
   const s = newGame();
@@ -100,16 +111,35 @@ export function parseSave(text: string): State {
   const savedReport = isObj(raw.report) ? raw.report : {};
   for (const key of Object.keys(report) as (keyof typeof report)[]) report[key] = int(savedReport[key], 0);
 
-  const rawSeeds = list(raw.seeds);
-  const seeds = FLOWERS.map((_, i) => int(rawSeeds[i], raw.version === 3 ? 0 : (i === 0 ? 4 : 0), 0, 1e5));
-
-  const drops: SeedDrop[] = list(raw.drops).filter(isObj).slice(0, 100).map((d, idx) => ({
-    id: idx + 1,
-    flower: d.flower === GRASS_FLOWER ? GRASS_FLOWER : int(d.flower, 0, 0, unlocked - 1),
-    qty: int(d.qty, 1, 1, 1e5),
-    gx: int(d.gx, 12, 1, 23),
-    gy: int(d.gy, 6, 4, 15),
-  }));
+  let drops: GroundDrop[] = [];
+  let held: HeldItem = { kind: 'hands' };
+  if (raw.version === 4) {
+    held = parseHeld(raw.held, unlocked);
+    drops = list(raw.drops).filter(isObj).slice(0, 120).map((d, idx) => {
+      const kind = d.kind === 'shovel' || d.kind === 'can' ? d.kind : 'seed';
+      return {
+        id: idx + 1,
+        kind,
+        ...(kind === 'seed' ? { flower: d.flower === GRASS_FLOWER ? GRASS_FLOWER : int(d.flower, 0, 0, unlocked - 1) } : {}),
+        qty: int(d.qty, 1, 1, 1e5),
+        gx: int(d.gx, 12, 1, 23),
+        gy: int(d.gy, 6, 4, 15),
+      };
+    });
+  } else {
+    // Migrate older versions: drop starter tools and any carried seeds onto the grass.
+    drops.push(
+      { id: 1, kind: 'shovel', qty: 1, gx: 10, gy: 6 },
+      { id: 2, kind: 'can', qty: 1, gx: 11, gy: 6 },
+    );
+    const oldSeeds = list(raw.seeds);
+    FLOWERS.forEach((_, i) => {
+      const qty = int(oldSeeds[i], i === 0 ? 4 : 0, 0, 1e5);
+      if (qty > 0) drops.push({ id: drops.length + 1, kind: 'seed', flower: i, qty, gx: 13 + (i % 4), gy: 6 + Math.floor(i / 4) });
+    });
+    const grassQty = int(raw.grassSeeds, 1, 0, 1e5);
+    if (grassQty > 0) drops.push({ id: drops.length + 1, kind: 'seed', flower: GRASS_FLOWER, qty: grassQty, gx: 14, gy: 6 });
+  }
 
   const harvested = list(raw.harvested);
   return {
@@ -119,8 +149,7 @@ export function parseSave(text: string): State {
     devices: placed,
     nextDeviceId: placed.length + 1,
     plots,
-    seeds,
-    grassSeeds: int(raw.grassSeeds, raw.version === 3 ? 0 : 1, 0, 1e5),
+    held,
     drops,
     nextDropId: drops.length + 1,
     water: int(raw.water, 4 + 4 * s.upgrades.can, 0, 4 + 4 * s.upgrades.can),

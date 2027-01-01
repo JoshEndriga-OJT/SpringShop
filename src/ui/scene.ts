@@ -1,4 +1,4 @@
-import { DAY_SECONDS, SPRINKLER_RADIUS, TILE, type DeviceType } from '../game/data';
+import { DAY_SECONDS, TILE, type DeviceType } from '../game/data';
 import * as R from '../game/rules';
 import { GRASS_FLOWER, parsePlotKey, type State } from '../game/state';
 import { FOUNTAIN, HOUSE, POND, SHED, SPOTS, STALL, TREES, WORLD, type Helper, type Point, type Rect, type Target, type TilePos } from '../game/world';
@@ -17,7 +17,7 @@ export interface Scene {
   helper: Helper;
   walkers: Walker[];
   slots: Map<number, number>;
-  /** Structure being placed: grid position, validity, and pixel coordinates. */
+  /** Structure being placed or moved: grid position and validity. */
   ghost: { type: DeviceType; gx: number; gy: number; ok: boolean } | null;
   /** Tiles the shovel would dig right now. */
   digPreview: TilePos[];
@@ -124,48 +124,93 @@ function devices(ctx: Ctx, s: State, time: number): void {
   }
 }
 
-function seedDrops(ctx: Ctx, s: State, time: number): void {
-  const bob = Math.round(Math.sin(time * 4));
+function drawRadius(ctx: Ctx, s: State, type: DeviceType, gx: number, gy: number): void {
+  if (type === 'sprinkler') {
+    const r = R.sprinklerRadius(s);
+    const r2 = r * r;
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (dx * dx + dy * dy <= r2 && !(dx === 0 && dy === 0)) {
+          box(ctx, '#7fe0ff44', (gx + dx) * TILE + 1, (gy + dy) * TILE + 1, TILE - 2, TILE - 2);
+          box(ctx, '#7fe0ff99', (gx + dx) * TILE + 1, (gy + dy) * TILE + 1, TILE - 2, 1);
+        }
+      }
+    }
+  } else if (type === 'pump') {
+    // Pump auto-fills within ~1.5 tiles (24px) around its center.
+    const r = 1;
+    for (let dy = -r; dy <= r; dy++) {
+      for (let dx = -r; dx <= r; dx++) {
+        if (!(dx === 0 && dy === 0)) {
+          box(ctx, '#8dffab33', (gx + dx) * TILE + 1, (gy + dy) * TILE + 1, TILE - 2, TILE - 2);
+        }
+      }
+    }
+  } else if (type === 'well') {
+    for (const [dx, dy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
+      box(ctx, '#7fe0ff33', (gx + dx) * TILE + 1, (gy + dy) * TILE + 1, TILE - 2, TILE - 2);
+    }
+  }
+}
+
+function groundDrops(ctx: Ctx, s: State, time: number): void {
+  const bob = Math.round(Math.sin(time * 4)) > 0 ? -1 : 0;
   for (const d of s.drops) {
-    const x = d.gx * TILE + 4;
-    const y = d.gy * TILE + 4 + (bob > 0 ? -1 : 0);
-    box(ctx, '#0003', x, d.gy * TILE + 12, 8, 2);
-    box(ctx, '#3a2233', x - 1, y - 1, 10, 10);
-    box(ctx, '#e9d7b5', x, y, 8, 8);
-    box(ctx, d.flower === GRASS_FLOWER ? '#46a050' : '#ffd95c', x + 1, y + 1, 6, 3);
-    box(ctx, d.flower === GRASS_FLOWER ? '#2f7d3c' : '#e8506e', x + 2, y + 5, 4, 2);
-    if (d.qty > 1) {
-      ctx.font = '7px "Pixelify Sans", monospace';
-      ctx.fillStyle = '#fff8ec';
-      ctx.fillText(String(d.qty), x + 8, y + 9);
+    const x = d.gx * TILE + 3;
+    const y = d.gy * TILE + 3 + bob;
+    box(ctx, '#0003', x + 1, d.gy * TILE + 12, 8, 2);
+    if (d.kind === 'shovel') {
+      // Pixel shovel lying on grass.
+      box(ctx, '#7b4f2a', x + 4, y, 2, 6);
+      box(ctx, '#c98b4f', x + 3, y - 1, 4, 2);
+      box(ctx, '#3a2233', x + 2, y + 5, 6, 5);
+      box(ctx, '#dfe6f5', x + 3, y + 6, 4, 3);
+    } else if (d.kind === 'can') {
+      // Pixel watering can lying on grass.
+      box(ctx, '#3a2233', x + 1, y + 3, 7, 6);
+      box(ctx, '#49b8ff', x + 2, y + 4, 5, 4);
+      box(ctx, '#9fb3d9', x + 7, y + 3, 2, 2);
+      box(ctx, '#9fb3d9', x + 2, y + 1, 4, 2);
+      box(ctx, '#bfeeff', x + 8, y + 2, 1, 1);
+    } else {
+      // Pixel seed pack.
+      box(ctx, '#3a2233', x, y, 10, 10);
+      box(ctx, '#e9d7b5', x + 1, y + 1, 8, 8);
+      box(ctx, d.flower === GRASS_FLOWER ? '#46a050' : '#ffd95c', x + 2, y + 2, 6, 3);
+      box(ctx, d.flower === GRASS_FLOWER ? '#2f7d3c' : '#e8506e', x + 3, y + 6, 4, 2);
+      if (d.qty > 1) {
+        ctx.font = '7px "Pixelify Sans", monospace';
+        ctx.fillStyle = '#fff8ec';
+        ctx.fillText(String(d.qty), x + 9, y + 10);
+      }
     }
   }
 }
 
 function house(ctx: Ctx): void {
   const { x, y, w, h } = HOUSE;
-  box(ctx, '#3a2233', x + 34, y - 18, 8, 12);
-  box(ctx, '#a9a3b5', x + 35, y - 17, 6, 11);
-  box(ctx, '#3a2233', x - 1, y - 9, w + 2, h + 10);
-  box(ctx, '#b8714a', x, y + 8, w, h - 8);
-  box(ctx, '#d0484f', x, y - 8, w, 16);
-  for (let i = 0; i < 4; i++) box(ctx, '#a83442', x, y - 5 + i * 4, w, 1);
-  box(ctx, '#5b3424', x + 18, y + 15, 12, h - 15);
-  box(ctx, '#f2c14e', x + 27, y + 24, 2, 2);
-  box(ctx, '#9fe0ff', x + 5, y + 14, 8, 8);
-  box(ctx, '#9fe0ff', x + 35, y + 14, 8, 8);
-  box(ctx, '#c98b4f', x + 16, y + h + 1, 16, 4);
+  box(ctx, '#3a2233', x + 46, y - 20, 9, 14);
+  box(ctx, '#a9a3b5', x + 47, y - 19, 7, 13);
+  box(ctx, '#3a2233', x - 1, y - 10, w + 2, h + 11);
+  box(ctx, '#b8714a', x, y + 10, w, h - 10);
+  box(ctx, '#d0484f', x, y - 9, w, 19);
+  for (let i = 0; i < 4; i++) box(ctx, '#a83442', x, y - 6 + i * 5, w, 1);
+  box(ctx, '#5b3424', x + 25, y + 21, 14, h - 21);
+  box(ctx, '#f2c14e', x + 35, y + 31, 2, 2);
+  box(ctx, '#9fe0ff', x + 7, y + 18, 11, 10);
+  box(ctx, '#9fe0ff', x + 46, y + 18, 11, 10);
+  box(ctx, '#c98b4f', x + 23, y + h + 1, 18, 4);
 }
 
 function shed(ctx: Ctx): void {
   const { x, y, w, h } = SHED;
-  box(ctx, '#3a2233', x - 1, y - 7, w + 2, h + 8);
-  box(ctx, '#9e6b43', x, y + 6, w, h - 6);
-  box(ctx, '#6b4226', x, y - 6, w, 12);
-  for (let i = 0; i < 3; i++) box(ctx, '#4f2f1a', x, y - 3 + i * 4, w, 1);
-  box(ctx, '#5b3424', x + 12, y + 12, 12, h - 12);
-  box(ctx, '#dfe6f5', x + 20, y + 20, 2, 2);
-  box(ctx, '#c98b4f', x + 10, y + h + 1, 16, 3);
+  box(ctx, '#3a2233', x - 1, y - 5, w + 2, h + 6);
+  box(ctx, '#9e6b43', x, y + 5, w, h - 5);
+  box(ctx, '#6b4226', x, y - 4, w, 9);
+  for (let i = 0; i < 2; i++) box(ctx, '#4f2f1a', x, y - 1 + i * 3, w, 1);
+  box(ctx, '#5b3424', x + 9, y + 9, 10, h - 9);
+  box(ctx, '#dfe6f5', x + 16, y + 15, 2, 2);
+  box(ctx, '#c98b4f', x + 7, y + h + 1, 14, 3);
 }
 
 function plotTile(ctx: Ctx, gx: number, gy: number, wet: boolean): void {
@@ -319,9 +364,8 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
   house(ctx);
   if (s.shed) shed(ctx);
   plots(ctx, s, time);
-  seedDrops(ctx, s, time);
+  groundDrops(ctx, s, time);
 
-  // Shovel dig preview grid.
   if (scene.digPreview.length) {
     for (const t of scene.digPreview) {
       box(ctx, '#8dffab44', t.gx * TILE + 1, t.gy * TILE + 1, TILE - 2, TILE - 2);
@@ -375,16 +419,7 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
 
   const ghost = scene.ghost;
   if (ghost) {
-    if (ghost.type === 'sprinkler') {
-      const r2 = SPRINKLER_RADIUS * SPRINKLER_RADIUS;
-      for (let dy = -SPRINKLER_RADIUS; dy <= SPRINKLER_RADIUS; dy++) {
-        for (let dx = -SPRINKLER_RADIUS; dx <= SPRINKLER_RADIUS; dx++) {
-          if (dx * dx + dy * dy <= r2 && !(dx === 0 && dy === 0)) {
-            box(ctx, '#7fe0ff44', (ghost.gx + dx) * TILE + 1, (ghost.gy + dy) * TILE + 1, TILE - 2, TILE - 2);
-          }
-        }
-      }
-    }
+    drawRadius(ctx, s, ghost.type, ghost.gx, ghost.gy);
     ctx.globalAlpha = 0.7;
     device(ctx, ghost.type, ghost.gx, ghost.gy, time);
     ctx.globalAlpha = 1;

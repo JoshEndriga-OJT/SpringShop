@@ -4,7 +4,6 @@ export const START_COINS = 50;
 export const GRASS_SEED_PRICE = 15;
 export const GRASS_GROW_SECONDS = 6;
 export const SHED_PRICE = 250;
-export const SPRINKLER_RADIUS = 3;
 
 export interface Flower {
   name: string;
@@ -32,7 +31,7 @@ export const FLOWERS: readonly Flower[] = [
 ];
 
 export type UpgradeId =
-  | 'shovel' | 'soil' | 'clip' | 'can' | 'bot' | 'boots' | 'basket'
+  | 'shovel' | 'sprinkler' | 'soil' | 'clip' | 'can' | 'bot' | 'boots' | 'basket'
   | 'shelf' | 'awning' | 'ribbon'
   | 'pots' | 'lantern' | 'gnome' | 'fountain';
 
@@ -45,6 +44,7 @@ export interface Upgrade {
 
 export const UPGRADES: Record<UpgradeId, Upgrade> = {
   shovel: { name: 'Shovel', info: 'Dig faster and more 1×1 tiles at once', group: 'Gear', prices: [180, 550, 1400] },
+  sprinkler: { name: 'Sprinkler Radius', info: 'Waters a wider circle (1 → 2 → 3 tiles)', group: 'Gear', prices: [450, 1200] },
   soil: { name: 'Rich Soil', info: '10% shorter grow time per level', group: 'Gear', prices: [200, 600, 1800, 4500] },
   clip: { name: 'Quick Tools', info: 'Garden actions are twice as fast', group: 'Gear', prices: [500] },
   can: { name: 'Bigger Can', info: '+4 waterings per fill', group: 'Gear', prices: [100, 400, 1200] },
@@ -97,7 +97,7 @@ export const AWARDS: readonly Award[] = [
 
 export type DeviceType = 'sprinkler' | 'well' | 'pump';
 export const DEVICES: Record<DeviceType, { name: string; info: string; price: number; max: number }> = {
-  sprinkler: { name: 'Sprinkler', info: 'Waters a circle of 3 tiles around it', price: 900, max: 8 },
+  sprinkler: { name: 'Sprinkler', info: 'Waters a circle around it (upgradable 1→3)', price: 900, max: 8 },
   well: { name: 'Well', info: 'Fill your can wherever you place it', price: 400, max: 1 },
   pump: { name: 'Water Pump', info: 'Fills your can as you walk past', price: 1800, max: 1 },
 };

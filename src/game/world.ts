@@ -1,6 +1,6 @@
 import { FLOWERS, TILE } from './data';
 import * as R from './rules';
-import { GRASS_FLOWER, parsePlotKey, plotKey, type HeldItem, type State } from './state';
+import { GRASS_FLOWER, parsePlotKey, plotKey, type State } from './state';
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Point { x: number; y: number }
@@ -9,14 +9,15 @@ export interface TilePos { gx: number; gy: number }
 export const WORLD = { w: 400, h: 320 };
 export const GRID_W = Math.floor(WORLD.w / TILE);
 export const GRID_H = Math.floor(WORLD.h / TILE);
-export const SPAWN: Point = { x: 200, y: 88 };
-export const HOUSE: Rect = { x: 108, y: 22, w: 48, h: 34 };
-export const SHED: Rect = { x: 244, y: 26, w: 36, h: 30 };
+export const SPAWN: Point = { x: 200, y: 84 };
+/** Larger house so the shed reads clearly as a small side structure. */
+export const HOUSE: Rect = { x: 96, y: 18, w: 64, h: 42 };
+export const SHED: Rect = { x: 248, y: 34, w: 28, h: 22 };
 export const STALL: Rect = { x: 164, y: 244, w: 72, h: 18 };
 export const FOUNTAIN: Rect = { x: 292, y: 40, w: 22, h: 14 };
 export const SPOTS: Point[] = [{ x: 132, y: 264 }, { x: 268, y: 264 }];
 
-export const HELPER_HOME: Point = { x: 120, y: 72 };
+export const HELPER_HOME: Point = { x: 120, y: 74 };
 export const POND: Rect = { x: 320, y: 144, w: 48, h: 48 };
 /** Trunk rectangles; the leaves are drawn above them. */
 export const TREES: Rect[] = [[30, 52], [72, 112], [24, 170], [62, 232], [328, 56], [368, 100], [336, 232], [376, 204]]
@@ -31,18 +32,14 @@ export const tileAt = (p: Point): TilePos => ({
   gy: Math.min(GRID_H - 1, Math.max(0, Math.floor(p.y / TILE))),
 });
 
-/** Tile directly in front of the player. */
 export const frontTile = (p: Point, facing: Point): TilePos => tileAt({
   x: p.x + facing.x * TILE,
   y: p.y - 3 + facing.y * TILE,
 });
 
-/** The player's collision box is around their feet. */
 const hits = (p: Point, r: Rect): boolean => p.x + 4 > r.x && p.x - 4 < r.x + r.w && p.y > r.y && p.y - 5 < r.y + r.h;
-
 const overlap = (a: Rect, b: Rect): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
-/** All placed structures in the world. */
 export const placedDevices = (s: State) =>
   s.devices.flatMap((d) => (d.at ? [{ id: d.id, type: d.type, at: d.at }] : []));
 
@@ -59,7 +56,6 @@ function blockedRects(s: State, ignoreDeviceId = -1): Rect[] {
   ];
 }
 
-/** Whether a 1×1 grid cell can hold a placed structure (sprinkler, well, pump). */
 export function canPlaceDevice(s: State, id: number, gx: number, gy: number): boolean {
   if (gx < 1 || gx >= GRID_W - 1 || gy < 4 || gy >= 15) return false;
   const r = tileRect(gx, gy);
@@ -68,7 +64,6 @@ export function canPlaceDevice(s: State, id: number, gx: number, gy: number): bo
   return !plant;
 }
 
-/** Whether a 1×1 grid cell can be dug into a new plot with the shovel. */
 export function canDigTile(s: State, gx: number, gy: number): boolean {
   if (gx < 1 || gx >= GRID_W - 1 || gy < 4 || gy >= 15) return false;
   const key = plotKey(gx, gy);
@@ -77,7 +72,6 @@ export function canDigTile(s: State, gx: number, gy: number): boolean {
   return !blockedRects(s).some((t) => overlap(r, t));
 }
 
-/** Candidate grid cells dug by one swing of the shovel (grows with upgrade level). */
 export function digTiles(s: State, p: Point, facing: Point): TilePos[] {
   const origin = frontTile(p, facing);
   const lv = s.upgrades.shovel;
@@ -100,7 +94,6 @@ export function digTiles(s: State, p: Point, facing: Point): TilePos[] {
     .filter((t) => canDigTile(s, t.gx, t.gy));
 }
 
-/** Where a carried structure would snap on the grid in front of the player. */
 export const ghostSpot = (p: Point, facing: Point): TilePos => frontTile(p, facing);
 
 export function solids(s: State): Rect[] {
@@ -115,7 +108,6 @@ export function solids(s: State): Rect[] {
   ];
 }
 
-/** Moves one axis at a time so the player slides along walls. */
 export function move(from: Point, dx: number, dy: number, walls: Rect[]): Point {
   const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
   const out = { ...from };
@@ -129,6 +121,7 @@ export function move(from: Point, dx: number, dy: number, walls: Rect[]): Point 
 export type Target =
   | { kind: 'plot'; key: string; gx: number; gy: number }
   | { kind: 'drop'; id: number }
+  | { kind: 'device'; id: number }
   | { kind: 'stall' }
   | { kind: 'house' }
   | { kind: 'shed' }
@@ -137,7 +130,6 @@ export type Target =
 
 export interface Spot { target: Target; rect: Rect }
 
-/** `slots` maps a waiting order's id to the place its customer stands. */
 export function spots(s: State, slots: Map<number, number>): Spot[] {
   const list: Spot[] = Object.keys(s.plots).map((key) => {
     const { gx, gy } = parsePlotKey(key);
@@ -153,8 +145,12 @@ export function spots(s: State, slots: Map<number, number>): Spot[] {
   );
   if (s.shed) list.push({ target: { kind: 'shed' }, rect: SHED });
   for (const d of placedDevices(s)) {
-    if (d.type === 'well' || d.type === 'pump') {
-      list.push({ target: { kind: 'water', id: d.id }, rect: deviceRect(d.at.gx, d.at.gy) });
+    const rect = deviceRect(d.at.gx, d.at.gy);
+    // While hands are empty, interacting with a placed structure moves it.
+    if (s.held.kind === 'hands') {
+      list.push({ target: { kind: 'device', id: d.id }, rect });
+    } else if (d.type === 'well' || d.type === 'pump') {
+      list.push({ target: { kind: 'water', id: d.id }, rect });
     }
   }
   for (const o of s.orders) {
@@ -164,7 +160,6 @@ export function spots(s: State, slots: Map<number, number>): Spot[] {
   return list;
 }
 
-/** Nearest thing in reach, preferring what the player faces. */
 export function nearest(p: Point, facing: Point, list: Spot[]): Target | null {
   let best: Target | null = null;
   let bestScore = Infinity;
@@ -189,36 +184,44 @@ export function nearest(p: Point, facing: Point, list: Spot[]): Target | null {
 
 export interface Prompt { label: string; enabled: boolean }
 
-export function prompt(s: State, t: Target | null, held: HeldItem, canDig: boolean): Prompt | null {
+export function prompt(s: State, t: Target | null, canDig: boolean): Prompt | null {
   const p = (label: string, enabled = true): Prompt => ({ label, enabled });
-  if (!t) return held.kind === 'shovel' && canDig ? p('Dig plot') : null;
+  if (!t) return s.held.kind === 'shovel' && canDig ? p('Dig plot') : null;
   if (t.kind === 'stall') return p('Stall');
   if (t.kind === 'house') return p('House');
   if (t.kind === 'shed') return p('Shed');
-  if (t.kind === 'drop') return p('Pick up');
-  if (t.kind === 'water') return s.water >= R.canSize(s) ? p('Can is full', false) : p('Fill can');
+  if (t.kind === 'device') return p('Move');
+  if (t.kind === 'drop') {
+    const d = s.drops.find((x) => x.id === t.id);
+    if (!d) return p('Pick up');
+    const name = d.kind === 'shovel' ? 'Shovel' : d.kind === 'can' ? 'Can' : (d.flower === GRASS_FLOWER ? 'Grass' : FLOWERS[d.flower ?? 0].name.split(' ').pop());
+    return p(`Pick up ${name}`);
+  }
+  if (t.kind === 'water') {
+    if (s.held.kind !== 'can') return p('Equip can', false);
+    return s.water >= R.canSize(s) ? p('Can is full', false) : p('Fill can');
+  }
   if (t.kind === 'order') {
     const order = s.orders.find((o) => o.id === t.id);
     return p(order && R.canFill(s, order) ? 'Deliver' : 'See order');
   }
   const plant = s.plots[t.key];
   if (!plant) {
-    if (held.kind === 'seed') {
-      const qty = R.seedCount(s, held.flower);
-      const name = held.flower === GRASS_FLOWER ? 'Grass' : FLOWERS[held.flower].name.split(' ').pop();
-      return p(`Plant ${name}`, qty > 0);
+    if (s.held.kind === 'seed') {
+      const name = s.held.flower === GRASS_FLOWER ? 'Grass' : FLOWERS[s.held.flower].name.split(' ').pop();
+      return p(`Plant ${name}`, s.held.qty > 0);
     }
-    if (held.kind === 'shovel' && canDig) return p('Dig plot');
+    if (s.held.kind === 'shovel' && canDig) return p('Dig plot');
     return p('Hold seed pack', false);
   }
   if (plant.weed) return p('Pull weeds');
   if (plant.flower === GRASS_FLOWER) {
-    if (!plant.watered) return held.kind === 'can' ? (s.water > 0 ? p('Water') : p('Can is empty', false)) : p('Equip can', false);
+    if (!plant.watered) return s.held.kind === 'can' ? (s.water > 0 ? p('Water') : p('Can is empty', false)) : p('Hold can', false);
     return p(`Grass ${Math.floor(plant.progress * 100)}%`, false);
   }
   if (plant.progress >= 1) return R.basketFull(s) ? p('Inventory full', false) : p('Harvest');
   if (!plant.watered) {
-    if (held.kind !== 'can') return p('Equip can', false);
+    if (s.held.kind !== 'can') return p('Hold can', false);
     return s.water > 0 ? p('Water') : p('Can is empty', false);
   }
   return p(`Growing ${Math.floor(plant.progress * 100)}%`, false);
@@ -226,7 +229,6 @@ export function prompt(s: State, t: Target | null, held: HeldItem, canDig: boole
 
 export interface Helper extends Point { key: string | null }
 
-/** Walks the helper to the closest ripe flower. Returns the plot key it reached. */
 export function moveHelper(s: State, helper: Helper, dt: number): string | null {
   const ripe = (key: string) => {
     const plant = s.plots[key];

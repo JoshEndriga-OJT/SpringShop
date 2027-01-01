@@ -2,7 +2,7 @@ import './style.css';
 import { AWARDS, DAY_SECONDS, WEATHER, type DeviceType, type PriceLevel, type UpgradeId } from './game/data';
 import * as R from './game/rules';
 import { parseSave, refundFor, SAVE_KEY } from './game/save';
-import { GRASS_FLOWER, newGame, type Device, type HeldItem, type State } from './game/state';
+import { newGame, type Device, type State } from './game/state';
 import * as W from './game/world';
 import { isMuted, play, toggleMute, type Sound } from './ui/audio';
 import { createInput, type Command } from './ui/input';
@@ -21,14 +21,13 @@ type Panel =
   | { kind: 'order'; id: number; remote: boolean };
 
 let state: State | null = null;
-let held: HeldItem = { kind: 'shovel' };
 let inMenu = true;
 let openKind: Panel | null = null;
 let toastTimer = 0;
 let saveFailed = false;
 let busy = 0;
 let houseTab: V.HouseTab = 'seeds';
-/** Structure being placed from the Shed, and where to put it back if canceled. */
+/** Structure currently being placed/moved, and where to put it back if canceled. */
 let placing: { id: number; from: Device['at'] } | null = null;
 let autoOpened: 'house' | 'stall' | 'shed' | null = null;
 let zoom = 1;
@@ -61,7 +60,6 @@ function resetScene(): void {
   scene.digPreview = [];
   scene.holdingCan = false;
   autoOpened = null;
-  held = { kind: 'shovel' };
 }
 
 /** Replaces markup only when it changes, so taps and focus aren't lost. */
@@ -126,18 +124,6 @@ const playing = (): boolean => !!state && !inMenu && !panel.open && !dayDialog.o
 
 const FACING = { down: { x: 0, y: 1 }, up: { x: 0, y: -1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 
-function hotbarItems(s: State): HeldItem[] {
-  const list: HeldItem[] = [{ kind: 'hands' }, { kind: 'shovel' }, { kind: 'can' }];
-  s.seeds.forEach((qty, i) => { if (qty > 0) list.push({ kind: 'seed', flower: i }); });
-  if (s.grassSeeds > 0) list.push({ kind: 'seed', flower: GRASS_FLOWER });
-  return list;
-}
-
-function ensureValidHeld(s: State): void {
-  if (held.kind === 'seed' && R.seedCount(s, held.flower) <= 0) held = { kind: 'hands' };
-}
-
-/** Gives each waiting order a free place to stand. */
 function seat(s: State): void {
   for (const id of scene.slots.keys()) if (!s.orders.some((o) => o.id === id)) scene.slots.delete(id);
   for (const o of s.orders) {
@@ -154,7 +140,6 @@ function render(): void {
     if (dayDialog.open) dayDialog.close();
     return;
   }
-  ensureValidHeld(s);
 
   html($('coins'), V.coin(s.coins));
   const w = WEATHER[s.weather];
@@ -165,10 +150,10 @@ function render(): void {
   html($('hint'), V.hint(s));
   html($('orderlist'), V.orderList(s));
   html($('bag'), `🎒<small>${R.total(s.crate)}/${R.basketSize(s)}</small>`);
-  html($('hotbar'), V.hotbar(s, held));
+  html($('hotbar'), V.hotbar(s));
 
-  const digList = held.kind === 'shovel' ? W.digTiles(s, scene.player, FACING[scene.facing]) : [];
-  const prompt = W.prompt(s, scene.target, held, digList.length > 0);
+  const digList = s.held.kind === 'shovel' ? W.digTiles(s, scene.player, FACING[scene.facing]) : [];
+  const prompt = W.prompt(s, scene.target, digList.length > 0);
   const button = $<HTMLButtonElement>('interact');
   const heldDev = heldDevice();
   html(button, heldDev ? 'Place' : prompt ? prompt.label : '…');
@@ -179,7 +164,7 @@ function render(): void {
   html(move, 'Cancel');
 
   const dropBtn = $<HTMLButtonElement>('drop');
-  dropBtn.hidden = !!heldDev || held.kind !== 'seed';
+  dropBtn.hidden = !!heldDev || s.held.kind === 'hands';
   $('hotbar').hidden = !!heldDev;
 
   if (s.phase === 'day') {
@@ -204,7 +189,6 @@ function render(): void {
 
 const heldDevice = (): Device | undefined => (placing ? state?.devices.find((d) => d.id === placing!.id) : undefined);
 
-/** Where the held structure from the Shed would snap on the grid right now. */
 function placeTarget(s: State, d: Device): { gx: number; gy: number; ok: boolean } {
   const { gx, gy } = W.ghostSpot(scene.player, FACING[scene.facing]);
   return { gx, gy, ok: W.canPlaceDevice(s, d.id, gx, gy) };
@@ -254,7 +238,6 @@ function announce(events: R.GameEvent[]): void {
   }
 }
 
-/** Plays the sound and saves only when the action did something. */
 function done(ok: unknown, sound: Sound, fail = ''): void {
   if (ok) {
     play(sound);
@@ -264,14 +247,13 @@ function done(ok: unknown, sound: Sound, fail = ''): void {
 
 const POOR = 'Not enough coins.';
 
-function dropHeldSeed(): void {
+function dropCurrentItem(): void {
   const s = state;
-  if (!s || !playing() || placing || held.kind !== 'seed') return;
+  if (!s || !playing() || placing || s.held.kind === 'hands') return;
   const spot = W.frontTile(scene.player, FACING[scene.facing]);
-  if (R.dropSeedPack(s, held.flower, spot.gx, spot.gy)) {
-    ensureValidHeld(s);
+  if (R.dropHeldItem(s, spot.gx, spot.gy)) {
     done(true, 'tap');
-    toast('Dropped seed pack.');
+    toast('Dropped item.');
     render();
   }
 }
@@ -290,7 +272,7 @@ function interact(): void {
     return render();
   }
   if (!t) {
-    if (held.kind === 'shovel') {
+    if (s.held.kind === 'shovel') {
       const tiles = W.digTiles(s, scene.player, FACING[scene.facing]);
       if (tiles.length) {
         done(R.digPlots(s, tiles), 'plant');
@@ -302,16 +284,19 @@ function interact(): void {
   }
   if (t.kind === 'house') return openPanel({ kind: 'house' });
   if (t.kind === 'shed') return openPanel({ kind: 'shed' });
-  if (t.kind === 'drop') {
-    const flower = R.pickUpDrop(s, t.id);
-    if (flower !== null) {
-      held = { kind: 'seed', flower };
-      done(true, 'pop');
+  if (t.kind === 'device') {
+    if (s.held.kind === 'hands') {
+      startPlacing(s, t.id);
+      render();
     }
+    return;
+  }
+  if (t.kind === 'drop') {
+    done(R.pickUpDrop(s, t.id), 'pop');
     return render();
   }
   if (t.kind === 'water') {
-    done(R.fillCan(s), 'water');
+    if (s.held.kind === 'can') done(R.fillCan(s), 'water');
     return render();
   }
   if (t.kind === 'stall') return openPanel({ kind: 'stall' });
@@ -322,11 +307,10 @@ function interact(): void {
   } else {
     const p = s.plots[t.key];
     if (!p) {
-      if (held.kind === 'seed') {
-        done(R.plant(s, t.key, held.flower), 'plant', 'No seeds left.');
-        ensureValidHeld(s);
+      if (s.held.kind === 'seed') {
+        done(R.plant(s, t.key), 'plant', 'No seeds left.');
         busy = s.upgrades.clip ? 0.18 : 0.35;
-      } else if (held.kind === 'shovel') {
+      } else if (s.held.kind === 'shovel') {
         const tiles = W.digTiles(s, scene.player, FACING[scene.facing]);
         if (tiles.length) {
           done(R.digPlots(s, tiles), 'plant');
@@ -334,24 +318,13 @@ function interact(): void {
         }
       }
     } else {
-      const e = R.tend(s, t.key, held.kind === 'can');
+      const e = R.tend(s, t.key);
       if (!e) return;
       done(e, e.type === 'water' ? 'water' : 'pop');
       busy = s.upgrades.clip ? 0.18 : 0.35;
     }
   }
   announce(R.claimAwards(s));
-  render();
-}
-
-function cycleHeld(step: number): void {
-  if (!state || placing || !playing()) return;
-  const items = hotbarItems(state);
-  const idx = items.findIndex((it) =>
-    it.kind === held.kind && (it.kind !== 'seed' || (held.kind === 'seed' && it.flower === held.flower)),
-  );
-  held = items[(Math.max(0, idx) + step + items.length) % items.length];
-  play('tap');
   render();
 }
 
@@ -365,7 +338,6 @@ function cycleHouseTab(step: number): void {
   focusMove(0);
 }
 
-/** Lets keyboard and controllers move through menu and dialog buttons. */
 function focusMove(step: number): void {
   const root = panel.open ? panel : dayDialog.open ? dayDialog : $('menu');
   const list = [...root.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].filter((b) => !b.hidden);
@@ -380,11 +352,9 @@ function command(c: Command): void {
   if (c === 'bag' && panel.open && openKind?.kind === 'bag') panel.close();
   else if (playing()) {
     if (c === 'interact') interact();
-    else if (c === 'drop') dropHeldSeed();
+    else if (c === 'drop') dropCurrentItem();
     else if (c === 'back') cancelPlacing();
     else if (c === 'bag') openPanel({ kind: 'bag' });
-    else if (c === 'prevSeed') cycleHeld(-1);
-    else if (c === 'nextSeed') cycleHeld(1);
   } else if (c === 'up') focusMove(-1);
   else if (c === 'down') focusMove(1);
   else if (c === 'prevSeed' && panel.open && openKind?.kind === 'house') cycleHouseTab(-1);
@@ -410,10 +380,10 @@ const actions: Record<string, (s: State, arg: string) => void> = {
   open: (s) => { done(R.openShop(s), 'unlock'); (document.activeElement as HTMLElement | null)?.blur(); },
   sleep: (s) => done(R.sleep(s, rng), 'tap'),
   buySeed: (s, arg) => {
-    const flower = Number(arg);
-    const ok = R.buySeed(s, flower);
+    const wasHolding = s.held.kind !== 'hands';
+    const ok = R.buySeed(s, Number(arg));
     done(ok, 'coin', POOR);
-    if (ok) held = { kind: 'seed', flower };
+    if (ok && wasHolding && s.held.kind !== 'seed') toast('Hands full — pack dropped by the house door.');
   },
   buyFlower: (s) => done(R.buyFlower(s), 'unlock', POOR),
   buyShed: (s) => {
@@ -426,23 +396,12 @@ const actions: Record<string, (s: State, arg: string) => void> = {
     done(ok, 'unlock', POOR);
     if (ok) toast('Stored in the Shed. Press Place to put it on the grid.');
   },
-  storeDevice: (s, arg) => done(R.storeDevice(s, Number(arg)), 'tap'),
   place: (s, arg) => {
     if (s.phase !== 'day') return toast('Open the shop first, then place it.');
     panel.close();
     startPlacing(s, Number(arg));
   },
   buyUp: (s, arg) => done(R.buyUpgrade(s, arg as UpgradeId), 'unlock', POOR),
-  hold: (_s, arg) => {
-    if (arg === 'hands' || arg === 'shovel' || arg === 'can') held = { kind: arg };
-    else if (arg.startsWith('seed:')) held = { kind: 'seed', flower: Number(arg.slice(5)) };
-    play('tap');
-  },
-  equipSeed: (_s, arg) => {
-    held = { kind: 'seed', flower: Number(arg) };
-    panel.close();
-    play('tap');
-  },
 };
 
 document.addEventListener('click', (event) => {
@@ -477,10 +436,10 @@ document.addEventListener('click', (event) => {
 });
 
 $('interact').addEventListener('pointerdown', (e) => { e.preventDefault(); interact(); });
-$('drop').addEventListener('pointerdown', (e) => { e.preventDefault(); dropHeldSeed(); });
+$('drop').addEventListener('pointerdown', (e) => { e.preventDefault(); dropCurrentItem(); });
 $('move').addEventListener('pointerdown', (e) => { e.preventDefault(); cancelPlacing(); save(); render(); });
 $('interact').addEventListener('click', (e) => { if (e.detail === 0) interact(); });
-$('drop').addEventListener('click', (e) => { if (e.detail === 0) dropHeldSeed(); });
+$('drop').addEventListener('click', (e) => { if (e.detail === 0) dropCurrentItem(); });
 $('move').addEventListener('click', (e) => { if (e.detail === 0) { cancelPlacing(); save(); render(); } });
 
 dayDialog.addEventListener('cancel', (e) => e.preventDefault());
@@ -627,10 +586,10 @@ function frame(now: number): void {
     }
     const heldDev = heldDevice();
     scene.ghost = heldDev && s.phase === 'day' ? { type: heldDev.type, ...placeTarget(s, heldDev) } : null;
-    scene.digPreview = !heldDev && held.kind === 'shovel' && s.phase === 'day'
+    scene.digPreview = !heldDev && s.held.kind === 'shovel' && s.phase === 'day'
       ? W.digTiles(s, scene.player, FACING[scene.facing])
       : [];
-    scene.holdingCan = held.kind === 'can';
+    scene.holdingCan = s.held.kind === 'can';
     render();
     draw(s);
   }

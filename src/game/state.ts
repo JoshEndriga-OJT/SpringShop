@@ -37,10 +37,11 @@ export interface Device {
   at: { gx: number; gy: number } | null;
 }
 
-/** A seed pack lying on a grass or plot tile. */
-export interface SeedDrop {
+/** Any item lying on the ground grid (tool or seed pack). */
+export interface GroundDrop {
   id: number;
-  flower: number; // 0..FLOWERS.length-1, or GRASS_FLOWER (-1)
+  kind: 'shovel' | 'can' | 'seed';
+  flower?: number; // 0..FLOWERS.length-1, or GRASS_FLOWER (-1)
   qty: number;
   gx: number;
   gy: number;
@@ -50,22 +51,20 @@ export type HeldItem =
   | { kind: 'hands' }
   | { kind: 'shovel' }
   | { kind: 'can' }
-  | { kind: 'seed'; flower: number };
+  | { kind: 'seed'; flower: number; qty: number };
 
 export interface State {
-  version: 3;
+  version: 4;
   water: number;
   shed: boolean;
   devices: Device[];
   nextDeviceId: number;
   /** Map of `"gx,gy"` -> Plant or null (empty dug 1x1 plot). */
   plots: Record<string, Plant | null>;
-  /** Seed packs carried in inventory, indexed by flower id. */
-  seeds: number[];
-  /** Grass seed packs carried in inventory. */
-  grassSeeds: number;
-  /** Seed packs dropped on the ground grid. */
-  drops: SeedDrop[];
+  /** The single item currently held by the player (hands = empty). */
+  held: HeldItem;
+  /** All items dropped on the ground grid (tools and seed packs). */
+  drops: GroundDrop[];
   nextDropId: number;
   coins: number;
   day: number;
@@ -105,19 +104,22 @@ export const emptyStocks = (): Stock[] => FLOWERS.map(() => [0, 0]);
 export const emptyReport = (): DayReport => ({ sales: 0, orders: 0, quick: 0, sold: 0, picked: 0, wilted: 0, fee: 0 });
 
 export function newGame(): State {
-  const seeds = FLOWERS.map(() => 0);
-  seeds[0] = 4; // Starter Mint Shoot seed pack so players can plant right away.
   return {
-    version: 3,
+    version: 4,
     water: 4,
     shed: false,
     devices: [],
     nextDeviceId: 1,
     plots: {},
-    seeds,
-    grassSeeds: 1,
-    drops: [],
-    nextDropId: 1,
+    held: { kind: 'hands' },
+    // All starter items start dropped on the grass near spawn so the player picks them up.
+    drops: [
+      { id: 1, kind: 'shovel', qty: 1, gx: 10, gy: 6 },
+      { id: 2, kind: 'can', qty: 1, gx: 11, gy: 6 },
+      { id: 3, kind: 'seed', flower: 0, qty: 4, gx: 13, gy: 6 },
+      { id: 4, kind: 'seed', flower: GRASS_FLOWER, qty: 1, gx: 14, gy: 6 },
+    ],
+    nextDropId: 5,
     coins: START_COINS,
     day: 1,
     phase: 'morning',

@@ -1,9 +1,9 @@
 import {
   AWARDS, DAY_SECONDS, DEVICES, FLOWERS, GEAR_IDS, GRASS_GROW_SECONDS, GRASS_SEED_PRICE,
-  PRICES, SHED_PRICE, SPRINKLER_RADIUS, UPGRADES,
+  PRICES, SHED_PRICE, UPGRADES,
   type DeviceType, type UpgradeId, type Weather,
 } from './data';
-import { emptyReport, GRASS_FLOWER, parsePlotKey, plotKey, type Order, type State, type Stock } from './state';
+import { emptyReport, GRASS_FLOWER, parsePlotKey, plotKey, type HeldItem, type Order, type State, type Stock } from './state';
 
 export const STREAK_SECONDS = 45;
 
@@ -22,17 +22,21 @@ export const canSize = (s: State): number => 4 + 4 * s.upgrades.can;
 export const plotCount = (s: State): number => Object.keys(s.plots).length;
 export const ownedDevices = (s: State, type: DeviceType): number => s.devices.filter((d) => d.type === type).length;
 
+/** Sprinkler radius in tiles (circle grid): starts at 1, upgrades to 2, then 3. */
+export const sprinklerRadius = (s: State): number => Math.min(3, 1 + s.upgrades.sprinkler);
+
 /** Shovel dig cooldown in seconds based on Shovel upgrade level. */
 export const shovelSpeed = (s: State): number => [1.0, 0.65, 0.4, 0.25][s.upgrades.shovel] ?? 0.25;
 
-/** Grid cells watered by placed sprinklers (circle grid with radius 3). */
+/** Grid cells watered by placed sprinklers (circle grid using current sprinklerRadius). */
 export function coveredPlots(s: State): Set<string> {
   const covered = new Set<string>();
-  const r2 = SPRINKLER_RADIUS * SPRINKLER_RADIUS;
+  const radius = sprinklerRadius(s);
+  const r2 = radius * radius;
   for (const d of s.devices) {
     if (d.type !== 'sprinkler' || !d.at) continue;
-    for (let dy = -SPRINKLER_RADIUS; dy <= SPRINKLER_RADIUS; dy++) {
-      for (let dx = -SPRINKLER_RADIUS; dx <= SPRINKLER_RADIUS; dx++) {
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
         if (dx * dx + dy * dy <= r2) covered.add(plotKey(d.at.gx + dx, d.at.gy + dy));
       }
     }
@@ -56,13 +60,6 @@ export function buyDevice(s: State, type: DeviceType): boolean {
   return true;
 }
 
-export function storeDevice(s: State, id: number): boolean {
-  const d = s.devices.find((x) => x.id === id);
-  if (!d || d.at === null) return false;
-  d.at = null;
-  return true;
-}
-
 export function fillCan(s: State): boolean {
   if (s.water >= canSize(s)) return false;
   s.water = canSize(s);
@@ -71,54 +68,93 @@ export function fillCan(s: State): boolean {
 
 export const stallSize = (s: State): number => 8 + 4 * s.upgrades.shelf;
 
-export const seedCount = (s: State, flower: number): number =>
-  flower === GRASS_FLOWER ? s.grassSeeds : (s.seeds[flower] ?? 0);
+/** Quantity of a specific seed currently held (if holding that seed pack). */
+export const heldSeedCount = (s: State, flower: number): number =>
+  s.held.kind === 'seed' && s.held.flower === flower ? s.held.qty : 0;
 
-/** Mint seed packs are free if the player has no seeds, no flowers, no crops, and can't afford one. */
+function hasAnySeed(s: State, flower: number): boolean {
+  if (heldSeedCount(s, flower) > 0) return true;
+  return s.drops.some((d) => d.kind === 'seed' && d.flower === flower && d.qty > 0);
+}
+
+/** Mint seed packs are free if the player has no seeds anywhere, no flowers, no crops, and can't afford one. */
 export function seedPackCost(s: State, flower: number): number {
   if (flower === GRASS_FLOWER) return GRASS_SEED_PRICE;
-  if (flower === 0 && s.coins < FLOWERS[0].seed && s.seeds[0] === 0 && total(s.crate) === 0 && total(s.stall) === 0 && !Object.values(s.plots).some(Boolean)) {
+  if (
+    flower === 0 &&
+    s.coins < FLOWERS[0].seed &&
+    !hasAnySeed(s, 0) &&
+    total(s.crate) === 0 &&
+    total(s.stall) === 0 &&
+    !Object.values(s.plots).some(Boolean)
+  ) {
     return 0;
   }
   return FLOWERS[flower].seed;
 }
 
-export function buySeed(s: State, flower: number): boolean {
-  if (flower === GRASS_FLOWER) {
-    if (s.coins < GRASS_SEED_PRICE) return false;
-    s.coins -= GRASS_SEED_PRICE;
-    s.grassSeeds++;
-    return true;
+function addGroundDrop(s: State, item: HeldItem, gx: number, gy: number): void {
+  if (item.kind === 'hands') return;
+  if (item.kind === 'seed') {
+    const existing = s.drops.find((d) => d.kind === 'seed' && d.flower === item.flower && d.gx === gx && d.gy === gy);
+    if (existing) {
+      existing.qty += item.qty;
+      return;
+    }
+    s.drops.push({ id: s.nextDropId++, kind: 'seed', flower: item.flower, qty: item.qty, gx, gy });
+    return;
   }
-  if (flower < 0 || flower >= s.unlocked) return false;
+  s.drops.push({ id: s.nextDropId++, kind: item.kind, qty: 1, gx, gy });
+}
+
+export function buySeed(s: State, flower: number): boolean {
+  const isGrass = flower === GRASS_FLOWER;
+  if (!isGrass && (flower < 0 || flower >= s.unlocked)) return false;
   const cost = seedPackCost(s, flower);
   if (s.coins < cost) return false;
   s.coins -= cost;
-  s.seeds[flower] = (s.seeds[flower] ?? 0) + 1;
+  if (s.held.kind === 'hands') {
+    s.held = { kind: 'seed', flower, qty: 1 };
+  } else if (s.held.kind === 'seed' && s.held.flower === flower) {
+    s.held.qty++;
+  } else {
+    // Only 1 item can be held at a time; drop bought seed packs by the house door.
+    addGroundDrop(s, { kind: 'seed', flower, qty: 1 }, 8, 4);
+  }
   return true;
 }
 
-export function dropSeedPack(s: State, flower: number, gx: number, gy: number): boolean {
-  if (seedCount(s, flower) <= 0) return false;
-  if (flower === GRASS_FLOWER) s.grassSeeds--;
-  else s.seeds[flower]--;
-  const existing = s.drops.find((d) => d.gx === gx && d.gy === gy && d.flower === flower);
-  if (existing) existing.qty++;
-  else s.drops.push({ id: s.nextDropId++, flower, qty: 1, gx, gy });
+/** Drops the currently held item (tool or seed pack) onto the specified grid tile. */
+export function dropHeldItem(s: State, gx: number, gy: number): boolean {
+  if (s.held.kind === 'hands') return false;
+  addGroundDrop(s, s.held, gx, gy);
+  s.held = { kind: 'hands' };
   return true;
 }
 
-export function pickUpDrop(s: State, id: number): number | null {
+/** Picks up a ground item. If already holding a different item, swaps it onto the tile. */
+export function pickUpDrop(s: State, id: number): boolean {
   const drop = s.drops.find((d) => d.id === id);
-  if (!drop) return null;
-  if (drop.flower === GRASS_FLOWER) s.grassSeeds += drop.qty;
-  else s.seeds[drop.flower] = (s.seeds[drop.flower] ?? 0) + drop.qty;
+  if (!drop) return false;
+  const prev = s.held;
   s.drops = s.drops.filter((d) => d.id !== id);
-  return drop.flower;
+  if (drop.kind === 'seed') {
+    const flower = drop.flower ?? 0;
+    if (prev.kind === 'seed' && prev.flower === flower) {
+      s.held = { kind: 'seed', flower, qty: prev.qty + drop.qty };
+    } else {
+      if (prev.kind !== 'hands') addGroundDrop(s, prev, drop.gx, drop.gy);
+      s.held = { kind: 'seed', flower, qty: drop.qty };
+    }
+  } else {
+    if (prev.kind !== 'hands') addGroundDrop(s, prev, drop.gx, drop.gy);
+    s.held = { kind: drop.kind };
+  }
+  return true;
 }
 
 export function digPlots(s: State, tiles: { gx: number; gy: number }[]): number {
-  if (s.phase !== 'day') return 0;
+  if (s.phase !== 'day' || s.held.kind !== 'shovel') return 0;
   let dug = 0;
   for (const t of tiles) {
     const key = plotKey(t.gx, t.gy);
@@ -150,22 +186,19 @@ function take(stock: Stock): boolean {
   return true;
 }
 
-export function plant(s: State, key: string, flower: number): boolean {
+export function plant(s: State, key: string): boolean {
   if (s.phase !== 'day' || !Object.hasOwn(s.plots, key) || s.plots[key] !== null) return false;
-  if (flower === GRASS_FLOWER) {
-    if (s.grassSeeds <= 0) return false;
-    s.grassSeeds--;
-    s.plots[key] = { flower: GRASS_FLOWER, watered: s.weather === 'rain', progress: 0, dryFor: 0, weed: false };
-    return true;
-  }
-  if (flower < 0 || flower >= s.unlocked || (s.seeds[flower] ?? 0) <= 0) return false;
-  s.seeds[flower]--;
+  if (s.held.kind !== 'seed' || s.held.qty <= 0) return false;
+  const flower = s.held.flower;
+  if (flower !== GRASS_FLOWER && (flower < 0 || flower >= s.unlocked)) return false;
+  s.held.qty--;
+  if (s.held.qty <= 0) s.held = { kind: 'hands' };
   s.plots[key] = { flower, watered: s.weather === 'rain', progress: 0, dryFor: 0, weed: false };
   return true;
 }
 
-/** One action on a planted plot: weed, then harvest, then water. */
-export function tend(s: State, key: string, hasCan = true): GameEvent | null {
+/** One action on a planted plot: weed, then harvest, then water (only if holding watering can). */
+export function tend(s: State, key: string, forceWater = false): GameEvent | null {
   const p = s.plots[key];
   if (s.phase !== 'day' || !p) return null;
   if (p.weed) {
@@ -180,7 +213,7 @@ export function tend(s: State, key: string, hasCan = true): GameEvent | null {
     s.report.picked++;
     return { type: 'harvest' };
   }
-  if (!p.watered && hasCan) {
+  if (!p.watered && (forceWater || s.held.kind === 'can')) {
     if (s.water <= 0) return null;
     s.water--;
     p.watered = true;
@@ -278,18 +311,18 @@ export function fillOrder(s: State, id: number): number {
 
 export function skipOrder(s: State, id: number): boolean {
   if (s.skipIn > 0 || !s.orders.some((o) => o.id === id)) return false;
-  s.orders = s.orders.filter((o) => o !== order(s, id));
+  s.orders = s.orders.filter((o) => o.id !== id);
   s.skipIn = 30;
   return true;
 }
-
-const order = (s: State, id: number) => s.orders.find((o) => o.id === id);
 
 export function buyFlower(s: State): boolean {
   const next = FLOWERS[s.unlocked];
   if (!next || s.coins < next.unlock) return false;
   s.coins -= next.unlock;
-  s.seeds[s.unlocked] = (s.seeds[s.unlocked] ?? 0) + 2; // Comes with 2 starter seed packs.
+  const unlockedFlower = s.unlocked;
+  if (s.held.kind === 'hands') s.held = { kind: 'seed', flower: unlockedFlower, qty: 2 };
+  else addGroundDrop(s, { kind: 'seed', flower: unlockedFlower, qty: 2 }, 8, 4);
   s.unlocked++;
   return true;
 }
@@ -378,14 +411,12 @@ export function tick(s: State, dt: number, rng: Rng): GameEvent[] {
     }
     if (p.flower === GRASS_FLOWER) {
       p.progress = Math.min(1, p.progress + (step * speed) / GRASS_GROW_SECONDS);
-      // Once grass finishes growing, the dug plot reverts back to normal grass.
       if (p.progress >= 1) delete s.plots[key];
       continue;
     }
     if (p.progress < 1 && !p.weed) {
       const seconds = FLOWERS[p.flower].grow * (1 - 0.1 * s.upgrades.soil);
       p.progress = Math.min(1, p.progress + (step * speed) / seconds);
-      // No weeds in the first day, so new players learn the basics first.
       if (s.day > 1 && p.progress < 1 && rng() < weedRate * step) p.weed = true;
     }
   }

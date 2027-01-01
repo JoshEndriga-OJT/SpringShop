@@ -1,6 +1,6 @@
 import { AWARDS, DEVICES, DEVICE_TYPES, FLOWERS, GRASS_SEED_PRICE, PRICES, SHED_PRICE, UPGRADES, UPGRADE_IDS, WEATHER, type PriceLevel } from '../game/data';
 import * as R from '../game/rules';
-import { GRASS_FLOWER, type HeldItem, type State } from '../game/state';
+import { GRASS_FLOWER, type State } from '../game/state';
 import { flowerIcon } from './art';
 
 const COIN = '<i class="px-coin" role="img" aria-label="coins"></i>';
@@ -8,6 +8,14 @@ export const coin = (n: number): string => `<b class="coin">${COIN}${n.toLocaleS
 
 const button = (act: string, label: string, arg: string | number = '', disabled = false, cls = ''): string =>
   `<button class="btn ${cls}" data-act="${act}" data-arg="${arg}" ${disabled ? 'disabled' : ''}>${label}</button>`;
+
+function heldLabel(s: State): string {
+  const h = s.held;
+  if (h.kind === 'hands') return 'Hands (empty)';
+  if (h.kind === 'shovel') return 'Shovel';
+  if (h.kind === 'can') return `Watering Can (${s.water}/${R.canSize(s)})`;
+  return h.flower === GRASS_FLOWER ? `Grass Seed Pack ×${h.qty}` : `${FLOWERS[h.flower].name} Pack ×${h.qty}`;
+}
 
 export function crate(s: State): string {
   const rows = s.crate.map((stock, i) => {
@@ -57,13 +65,8 @@ export function inventory(s: State): string {
   const table = rows
     ? `<table><thead><tr><th scope="col">Flower</th><th scope="col">Carried</th><th scope="col">Stall</th><th scope="col">Wilts tonight</th><th scope="col">Value</th></tr></thead><tbody>${rows}</tbody></table>`
     : '<p class="empty">Nothing here yet. Harvest flowers in the garden.</p>';
-  const seedRows = FLOWERS.map((f, i) => {
-    const qty = s.seeds[i] ?? 0;
-    return qty ? row(`${f.name} Seeds`, `Pack ×${qty}`, button('equipSeed', 'Hold', i)) : '';
-  }).join('') + (s.grassSeeds ? row('Grass Seed', `Pack ×${s.grassSeeds} · covers a plot`, button('equipSeed', 'Hold', GRASS_FLOWER)) : '');
-  const seeds = seedRows ? `<h3>Seed packs</h3><ul class="list">${seedRows}</ul>` : '';
-  return `<h2>Inventory</h2><p>Carrying <b>${R.total(s.crate)}/${R.basketSize(s)}</b> · Stall <b>${R.total(s.stall)}/${R.stallSize(s)}</b></p>
-    <p>Watering can <b>${s.water}/${R.canSize(s)}</b> · Plots <b>${R.plotCount(s)}</b></p>${table}${seeds}`;
+  return `<h2>Inventory</h2><p>Holding: <b>${heldLabel(s)}</b></p>
+    <p>Basket <b>${R.total(s.crate)}/${R.basketSize(s)}</b> · Stall <b>${R.total(s.stall)}/${R.stallSize(s)}</b> · Plots <b>${R.plotCount(s)}</b></p>${table}`;
 }
 
 export function menu(muted: boolean): string {
@@ -112,12 +115,12 @@ const priced = (s: State, price: number | null, act: string, arg: string | numbe
 function seedsTab(s: State): string {
   const owned = FLOWERS.slice(0, s.unlocked).map((f, i) => {
     const cost = R.seedPackCost(s, i);
-    return row(`${f.name} Pack`, `Have ${s.seeds[i] ?? 0} · sells ${COIN}${f.sell}`, priced(s, cost, 'buySeed', i));
+    return row(`${f.name} Pack`, `Sells ${COIN}${f.sell}`, priced(s, cost, 'buySeed', i));
   }).join('');
-  const grass = row('Grass Seed Pack', `Have ${s.grassSeeds} · covers an old plot back into grass`, priced(s, GRASS_SEED_PRICE, 'buySeed', GRASS_FLOWER));
+  const grass = row('Grass Seed Pack', 'Covers an old plot back into grass', priced(s, GRASS_SEED_PRICE, 'buySeed', GRASS_FLOWER));
   const next = FLOWERS[s.unlocked];
   const unlock = next ? row(`Unlock ${next.name}`, `New flower · comes with 2 packs`, priced(s, next.unlock, 'buyFlower', '')) : '';
-  return `<ul class="list">${unlock}${owned}${grass}</ul>`;
+  return `<ul class="list">${unlock}${owned}${grass}</ul><p><small>If your hands are full, bought packs drop by the house door.</small></p>`;
 }
 
 function upgradesTab(s: State): string {
@@ -144,33 +147,35 @@ export function shed(s: State): string {
     const have = R.ownedDevices(s, type);
     return row(d.name, `${d.info} · ${have}/${d.max}`, priced(s, have >= d.max ? null : d.price, 'buyDevice', type));
   }).join('');
-  const owned = s.devices.map((d) => {
-    const where = d.at ? `At grid (${d.at.gx}, ${d.at.gy})` : 'Stored in shed';
-    const act = d.at
-      ? `${button('place', 'Move', d.id)}${button('storeDevice', 'Store', d.id, false, 'ghost')}`
-      : button('place', 'Place', d.id);
-    return row(DEVICES[d.type].name, where, act);
-  }).join('');
+  const sprUp = UPGRADES.sprinkler;
+  const sprRow = row(
+    sprUp.name,
+    `Current radius: ${R.sprinklerRadius(s)} · Lv ${s.upgrades.sprinkler}/${sprUp.prices.length}`,
+    priced(s, R.nextUpgradePrice(s, 'sprinkler'), 'buyUp', 'sprinkler'),
+  );
+  const stored = s.devices.filter((d) => d.at === null).map((d) =>
+    row(DEVICES[d.type].name, 'Ready to place', button('place', 'Place', d.id)),
+  ).join('');
   return `<h2>Garden Shed</h2><p>You have ${coin(s.coins)}</p>
-    <h3>Structures</h3><ul class="list">${shop}</ul>
-    ${owned ? `<h3>Placed & Stored</h3><ul class="list">${owned}</ul>` : '<p class="empty">No structures yet.</p>'}`;
+    <h3>Structures</h3><ul class="list">${shop}${sprRow}</ul>
+    ${stored ? `<h3>In Shed</h3><ul class="list">${stored}</ul>` : ''}
+    <p><small>To move a placed structure, walk up to it with empty hands and press Interact.</small></p>`;
 }
 
-export function hotbar(s: State, held: HeldItem): string {
-  const items: { key: string; icon: string; label: string; active: boolean }[] = [
-    { key: 'hands', icon: '✋', label: 'Hands', active: held.kind === 'hands' },
-    { key: 'shovel', icon: '⛏', label: 'Shovel', active: held.kind === 'shovel' },
-    { key: 'can', icon: '💧', label: `${s.water}/${R.canSize(s)}`, active: held.kind === 'can' },
-  ];
-  s.seeds.forEach((qty, i) => {
-    if (qty > 0) items.push({ key: `seed:${i}`, icon: flowerIcon(i), label: `×${qty}`, active: held.kind === 'seed' && held.flower === i });
-  });
-  if (s.grassSeeds > 0) {
-    items.push({ key: `seed:${GRASS_FLOWER}`, icon: '🌿', label: `×${s.grassSeeds}`, active: held.kind === 'seed' && held.flower === GRASS_FLOWER });
+export function hotbar(s: State): string {
+  const h = s.held;
+  if (h.kind === 'hands') {
+    return '<div class="slot on" aria-label="Empty hands">✋<small>Hands</small></div>';
   }
-  return items.map((it) =>
-    `<button class="slot ${it.active ? 'on' : ''}" data-act="hold" data-arg="${it.key}" aria-label="${it.label}">${it.icon}<small>${it.label}</small></button>`,
-  ).join('');
+  if (h.kind === 'shovel') {
+    return '<div class="slot on" aria-label="Holding Shovel">⛏<small>Shovel</small></div>';
+  }
+  if (h.kind === 'can') {
+    return `<div class="slot on" aria-label="Holding Watering Can">💧<small>${s.water}/${R.canSize(s)}</small></div>`;
+  }
+  const icon = h.flower === GRASS_FLOWER ? '🌿' : flowerIcon(h.flower);
+  const label = h.flower === GRASS_FLOWER ? `Grass ×${h.qty}` : `×${h.qty}`;
+  return `<div class="slot on" aria-label="Holding ${label}">${icon}<small>${label}</small></div>`;
 }
 
 export function guide(s: State): string {
@@ -201,15 +206,15 @@ export function evening(s: State): string {
 
 export function hint(s: State): string {
   if (s.phase !== 'day') return '';
-  const hasPlots = R.plotCount(s) > 0;
-  if (!hasPlots && s.soldTotal === 0) return 'Select the Shovel and dig a 1×1 plot on the grass!';
-  if (s.water === 0 && Object.values(s.plots).some((p) => p && !p.watered)) return 'Your can is empty. Fill it at the pond on the right.';
+  if (R.plotCount(s) === 0 && s.held.kind !== 'shovel' && s.soldTotal === 0) return 'Pick up the Shovel on the grass and dig a 1×1 plot!';
+  if (R.plotCount(s) === 0 && s.soldTotal === 0) return 'Face an empty grass tile and press Dig plot!';
+  if (s.water === 0 && Object.values(s.plots).some((p) => p && !p.watered)) return 'Your can is empty. Hold it and fill it at the pond.';
   if (!s.hints) return '';
   if (s.soldTotal + s.ordersDone > 0) return '';
   if (R.total(s.stall)) return 'Customers will buy from your stall. Keep growing!';
   if (R.total(s.crate)) return 'Walk down to the stall and put your flowers out.';
   if (Object.values(s.plots).some((p) => p && p.flower !== GRASS_FLOWER && p.progress >= 1)) return 'Stand by a blooming plot and press Harvest.';
-  if (Object.values(s.plots).some((p) => p && !p.watered)) return 'Equip the Watering Can and press Water.';
+  if (Object.values(s.plots).some((p) => p && !p.watered)) return 'Pick up the Watering Can and press Water.';
   if (Object.values(s.plots).some(Boolean)) return 'Growing… watch the bar fill.';
-  return 'Select a seed pack, stand by a dug plot, and press Plant.';
+  return 'Pick up a seed pack on the grass, then plant on your plot.';
 }
