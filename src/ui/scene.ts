@@ -8,6 +8,24 @@ type Ctx = CanvasRenderingContext2D;
 
 export interface Walker { x: number; age: number; flower: number; text: string; look: number }
 
+export interface Passerby {
+  x: number;
+  dir: 1 | -1;
+  speed: number;
+  look: number;
+  state: 'walk' | 'look' | 'leave';
+  lookFor: number;
+  checkAt: number;
+  note: string;
+}
+
+export interface Car {
+  x: number;
+  dir: 1 | -1;
+  speed: number;
+  color: string;
+}
+
 export interface Scene {
   player: Point;
   facing: Facing;
@@ -16,6 +34,8 @@ export interface Scene {
   target: Target | null;
   helper: Helper;
   walkers: Walker[];
+  passers: Passerby[];
+  car: Car | null;
   slots: Map<number, number>;
   /** Structure or decoration being placed or moved: grid position and validity. */
   ghost: { type: DeviceType | DecorId; gx: number; gy: number; ok: boolean } | null;
@@ -419,6 +439,34 @@ function drawDigging(ctx: Ctx, digging: NonNullable<Scene['digging']>, time: num
   }
 }
 
+function drawCar(ctx: Ctx, car: Car, time: number): void {
+  const x = Math.round(car.x);
+  const y = 282 + (Math.floor(time * 12) % 2 ? 0 : 1);
+  // Shadow
+  box(ctx, '#0004', x - 14, y + 8, 28, 3);
+  // Wheels
+  box(ctx, '#221c2a', x - 10, y + 6, 5, 4);
+  box(ctx, '#221c2a', x + 5, y + 6, 5, 4);
+  box(ctx, '#8d99b5', x - 9, y + 7, 2, 2);
+  box(ctx, '#8d99b5', x + 6, y + 7, 2, 2);
+  // Car body
+  box(ctx, '#3a2233', x - 15, y + 1, 30, 7);
+  box(ctx, car.color, x - 14, y + 2, 28, 5);
+  // Roof & windshield
+  box(ctx, '#3a2233', x - 9, y - 5, 18, 7);
+  box(ctx, car.color, x - 8, y - 4, 16, 6);
+  box(ctx, '#9fe0ff', x - 6, y - 3, 5, 4);
+  box(ctx, '#9fe0ff', x + 1, y - 3, 5, 4);
+  // Headlight / taillight
+  if (car.dir === 1) {
+    box(ctx, '#ffd95c', x + 12, y + 3, 2, 2);
+    box(ctx, '#e8506e', x - 14, y + 3, 2, 2);
+  } else {
+    box(ctx, '#ffd95c', x - 14, y + 3, 2, 2);
+    box(ctx, '#e8506e', x + 12, y + 3, 2, 2);
+  }
+}
+
 export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | null): void {
   const { player, time } = scene;
   ground(ctx);
@@ -484,6 +532,20 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
   if (alpha > 0) box(ctx, `rgba(${r | 0}, ${g | 0}, ${b | 0}, ${alpha})`, -200, -200, WORLD.w + 400, WORLD.h + 400);
   orders(ctx, s, scene);
 
+  for (const p of scene.passers) {
+    const running = p.speed > 40;
+    const stepFrame = p.state === 'look' ? 0 : 1 + (Math.floor(time * (running ? 11 : 6)) % 2);
+    const facing: Facing = p.state === 'look' ? 'up' : p.dir === 1 ? 'right' : 'left';
+    person(ctx, weatherCustomerLook(s, p.look), p.x, 272, facing, stepFrame);
+    if (p.state === 'look' && p.note) {
+      ctx.font = '7px "Pixelify Sans", monospace';
+      const width = Math.ceil(ctx.measureText(p.note).width) + 8;
+      bubble(ctx, p.x, 244, width, 11);
+      ctx.fillStyle = '#2a1b2e';
+      ctx.fillText(p.note, Math.round(p.x - width / 2) + 4, 252);
+    }
+  }
+
   for (const w of scene.walkers) {
     const moving = w.age < 1.5 || w.age > 2.5;
     person(ctx, weatherCustomerLook(s, w.look), w.x, 292, moving ? 'right' : 'up', moving ? 1 + (Math.floor(w.age * 7) % 2) : 0);
@@ -497,6 +559,8 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
       ctx.fillText(w.text, left + 13, 270);
     }
   }
+
+  if (scene.car) drawCar(ctx, scene.car, time);
 
   const ghost = scene.ghost;
   if (ghost) {

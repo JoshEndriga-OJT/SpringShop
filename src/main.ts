@@ -46,6 +46,8 @@ const scene: Scene = {
   target: null,
   helper: { ...W.HELPER_HOME, key: null, action: null, work: 0, moving: false, carrying: null },
   walkers: [],
+  passers: [],
+  car: null,
   slots: new Map(),
   ghost: null,
   digPreview: [],
@@ -58,6 +60,8 @@ function resetScene(): void {
   scene.player = { ...W.SPAWN };
   scene.facing = 'down';
   scene.walkers = [];
+  scene.passers = [];
+  scene.car = null;
   scene.slots.clear();
   scene.helper = { ...W.HELPER_HOME, key: null, action: null, work: 0, moving: false, carrying: null };
   busy = 0;
@@ -671,6 +675,9 @@ canvas.addEventListener('wheel', (e) => {
 
 let last = performance.now();
 let sinceSave = 0;
+let passerIn = 2;
+let carIn = 8;
+const CAR_COLORS = ['#e8506e', '#5b8def', '#ffd95c', '#2fb589', '#c7b8ff'];
 function frame(now: number): void {
   const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
   last = now;
@@ -769,6 +776,79 @@ function frame(now: number): void {
         w.x = walkerX(w.age);
       }
       scene.walkers = scene.walkers.filter((w) => w.age < WALK_SECONDS);
+
+      // Ambient walking/running people along the sidewalk below waiting customers.
+      passerIn -= dt;
+      if (passerIn <= 0 && scene.passers.length < 4) {
+        const dir: 1 | -1 = rng() < 0.5 ? 1 : -1;
+        const running = rng() < 0.3;
+        scene.passers.push({
+          x: dir === 1 ? -14 : W.WORLD.w + 14,
+          dir,
+          speed: running ? 48 + rng() * 14 : 22 + rng() * 10,
+          look: Math.floor(rng() * 20),
+          state: 'walk',
+          lookFor: 0,
+          checkAt: !running && rng() < 0.65 ? 172 + rng() * 56 : -999,
+          note: '',
+        });
+        passerIn = 2.5 + rng() * 3.5;
+      }
+      for (const p of scene.passers) {
+        if (p.state === 'walk') {
+          p.x += p.dir * p.speed * dt;
+          if (p.checkAt > 0 && Math.abs(p.x - p.checkAt) < 4) {
+            p.state = 'look';
+            p.lookFor = 1.2 + rng() * 1.4;
+            const hasStock = R.total(s.stall) > 0;
+            if (hasStock && rng() < 0.45) {
+              // Occasionally a passerby likes what they see and buys something from the stall.
+              const offered = s.stall.flatMap((st, i) => (R.count(st) > 0 ? [i] : []));
+              const flower = offered[Math.floor(rng() * offered.length)];
+              const coins = R.salePrice(s, flower);
+              const st = s.stall[flower];
+              if (st[1] > 0) st[1]--; else st[0]--;
+              s.coins += coins;
+              s.report.sales += coins;
+              s.report.sold++;
+              s.soldTotal++;
+              p.note = `+${coins}`;
+              play('coin');
+            } else {
+              p.note = hasStock ? (rng() < 0.5 ? 'Nice!' : 'Hmm...') : '';
+            }
+          }
+        } else if (p.state === 'look') {
+          p.lookFor -= dt;
+          if (p.lookFor <= 0) {
+            p.state = 'leave';
+            p.note = '';
+          }
+        } else {
+          p.x += p.dir * p.speed * dt;
+        }
+      }
+      scene.passers = scene.passers.filter((p) => p.x > -24 && p.x < W.WORLD.w + 24);
+
+      // Occasional car driving across the road (strictly one at a time).
+      if (scene.car) {
+        scene.car.x += scene.car.dir * scene.car.speed * dt;
+        if (scene.car.x < -36 || scene.car.x > W.WORLD.w + 36) {
+          scene.car = null;
+          carIn = 11 + rng() * 10;
+        }
+      } else {
+        carIn -= dt;
+        if (carIn <= 0) {
+          const dir: 1 | -1 = rng() < 0.5 ? 1 : -1;
+          scene.car = {
+            x: dir === 1 ? -28 : W.WORLD.w + 28,
+            dir,
+            speed: 105 + rng() * 35,
+            color: CAR_COLORS[Math.floor(rng() * CAR_COLORS.length)],
+          };
+        }
+      }
       sinceSave += dt;
       if (sinceSave >= 2 || s.phase !== 'day') {
         sinceSave = 0;
