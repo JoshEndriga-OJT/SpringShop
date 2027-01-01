@@ -70,12 +70,18 @@ function resetScene(): void {
   $('day-banner').classList.remove('show');
 }
 
-function showDayBanner(day: number): void {
+function showDayBanner(s: State): void {
   const el = $('day-banner');
-  el.textContent = `Day ${day}`;
+  if (s.upgrades.weather) {
+    const w = WEATHER[s.weather];
+    const next = s.forecast.slice(0, 2).map((f, i) => `Day ${s.day + i + 1}: ${WEATHER[f].icon}`).join(' · ');
+    el.innerHTML = `Day ${s.day}<small>${w.icon} ${w.name} · ${next}</small>`;
+  } else {
+    el.textContent = `Day ${s.day}`;
+  }
   el.classList.add('show');
   window.clearTimeout(bannerTimer);
-  bannerTimer = window.setTimeout(() => el.classList.remove('show'), 2400);
+  bannerTimer = window.setTimeout(() => el.classList.remove('show'), 2600);
 }
 
 function startDayTransition(s: State, night: boolean): void {
@@ -84,7 +90,7 @@ function startDayTransition(s: State, night: boolean): void {
   scene.facing = 'down';
   autoOpened = 'house'; // Don't immediately pop open the House modal while walking out.
   dayTransition = { night, elapsed: 0, duration: night ? 2.1 : 1.0 };
-  showDayBanner(s.day);
+  showDayBanner(s);
 }
 
 /** Replaces markup only when it changes, so taps and focus aren't lost. */
@@ -195,10 +201,10 @@ function render(): void {
   dropBtn.hidden = !!heldDev || s.held.kind === 'hands';
   $('hotbar').hidden = !!heldDev;
 
-  if (s.phase === 'day') {
+  if (s.phase !== 'evening') {
     if (dayDialog.open) dayDialog.close();
   } else {
-    html($('day-body'), s.phase === 'morning' ? V.morning(s) : V.evening(s));
+    html($('day-body'), V.evening(s));
     if (!dayDialog.open && !panel.open) dayDialog.showModal();
   }
   if (panel.open && openKind) {
@@ -456,10 +462,19 @@ document.addEventListener('click', (event) => {
   if (act === 'newGame') {
     if (state && !confirm('Start over? This replaces your current progress.')) return;
     state = newGame();
+    R.openShop(state);
     inMenu = false;
     resetScene();
+    startDayTransition(state, false);
     save();
-  } else if (act === 'continue') inMenu = false;
+  } else if (act === 'continue') {
+    inMenu = false;
+    if (state && state.phase === 'morning') {
+      R.openShop(state);
+      startDayTransition(state, false);
+      save();
+    }
+  }
   else if (act === 'menu') { cancelPlacing(); panel.close(); inMenu = true; input.reset(); save(); }
   else if (act === 'mute') { toggleMute(); play('tap'); }
   else if (act === 'burger') return openPanel({ kind: 'menu' });
