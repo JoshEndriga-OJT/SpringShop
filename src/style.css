@@ -81,7 +81,7 @@ dialog::backdrop { background: #000a; }
 #toast.show { opacity: 1; }
 /* Popups scroll their contents; the Close button and day actions stay in view. */
 #panel[open] { display: flex; flex-direction: column; overflow: hidden; }
-#panel-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+#panel-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }
 #panel > .btn { flex: none; }
 .footer { position: sticky; bottom: -1em; padding-bottom: 8px; background: #2a1b3d; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -92,6 +92,15 @@ tbody th .flower { width: 22px; height: 26px; margin-right: 4px; }
 #move { background: #3d2b57ee; border: 3px solid #fff8ec; border-radius: 4px; padding: 4px 10px; font-size: 14px; touch-action: none; }
 .tabs { display: flex; gap: 6px; justify-content: center; position: sticky; top: 0; background: #2a1b3d; padding: 4px 0; }
 .tabs .btn { padding: 4px 8px; font-size: 14px; }
+/* Dedicated thin retro pixel scrollbar for modals, lists, and toolbars. */
+* { scrollbar-width: thin; scrollbar-color: #8b76b8 #1a1128; }
+*::-webkit-scrollbar { width: 8px; height: 8px; }
+*::-webkit-scrollbar-track { background: #1a1128; border: 1px solid #3d2b57; }
+*::-webkit-scrollbar-thumb { background: #8b76b8; border-radius: 0; box-shadow: inset 2px 2px 0 #b9a8d8, inset -2px -2px 0 #5b4688; }
+*::-webkit-scrollbar-thumb:hover { background: #ffd95c; box-shadow: inset 2px 2px 0 #fff8ec, inset -2px -2px 0 #c89a1e; }
+*::-webkit-scrollbar-thumb:active { background: #e5b832; box-shadow: inset 2px 2px 0 #c89a1e, inset -2px -2px 0 #fff8ec; }
+*::-webkit-scrollbar-button { display: none; }
+*::-webkit-scrollbar-corner { background: #1a1128; }
 @media (max-height: 460px) {
   header { padding: 4px 10px; gap: 6px; }
   .icon { width: 32px; height: 32px; }
