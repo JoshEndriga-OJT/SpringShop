@@ -39,7 +39,7 @@ const LEGS = [
 
 export type Facing = 'down' | 'up' | 'left' | 'right';
 
-export interface Look { shirt: string; hair: string; hat?: string; boots?: string; pack?: number; can?: string; shears?: boolean; raincoat?: boolean }
+export interface Look { shirt: string; hair: string; hat?: string; boots?: string; pack?: number; can?: string; shears?: boolean; raincoat?: boolean; coldCoat?: boolean; umbrella?: string }
 
 export const GARDENER: Look = { shirt: '#e0566f', hair: '#6b3f22', hat: '#f2c14e' };
 export const customerLook = (n: number): Look => ({
@@ -51,20 +51,33 @@ export const customerLook = (n: number): Look => ({
 export function person(ctx: Ctx, look: Look, x: number, y: number, facing: Facing, frame: number): void {
   const view = facing === 'left' || facing === 'right' ? 'side' : facing;
   const palette: Palette = {
-    k: look.raincoat ? '#c89a1e' : (look.hat ? '#8a5a1f' : look.hair),
-    t: look.raincoat ? '#ffd95c' : (look.hat ?? look.hair),
-    h: look.raincoat ? '#e5b832' : look.hair,
+    k: look.raincoat ? '#c89a1e' : (look.coldCoat ? '#4b5e8a' : (look.hat ? '#8a5a1f' : look.hair)),
+    t: look.raincoat ? '#ffd95c' : (look.coldCoat ? '#6e84b8' : (look.hat ?? look.hair)),
+    h: look.raincoat ? '#e5b832' : (look.coldCoat ? '#5a6fa0' : look.hair),
     s: '#f4c39a',
     S: '#d99a72',
     e: '#2a1b2e',
-    c: look.raincoat ? '#ffd95c' : look.shirt,
-    A: look.raincoat ? '#ffe88a' : (look.hat ? '#3f6fb5' : '#ffffff55'),
+    c: look.raincoat ? '#ffd95c' : (look.coldCoat ? '#6e84b8' : look.shirt),
+    A: look.raincoat ? '#ffe88a' : (look.coldCoat ? '#d9566e' : (look.hat ? '#3f6fb5' : '#ffffff55')),
     p: look.raincoat ? '#c89a1e' : '#3b3f6b',
     b: look.boots ?? '#4a2c1c',
   };
   ctx.fillStyle = '#0003';
   ctx.fillRect(Math.round(x) - 5, Math.round(y) - 1, 10, 2);
   sprite(ctx, [...BODY[view], ...LEGS[frame]], palette, x - 6, y - 15, facing === 'left');
+  if (look.umbrella) {
+    const ux = Math.round(x);
+    const uy = Math.round(y) - 19;
+    ctx.fillStyle = '#3a2233';
+    ctx.fillRect(ux, uy + 2, 1, 8); // handle
+    ctx.fillRect(ux - 6, uy - 1, 13, 3); // canopy outline
+    ctx.fillRect(ux - 4, uy - 3, 9, 2);
+    ctx.fillStyle = look.umbrella;
+    ctx.fillRect(ux - 5, uy, 11, 2);
+    ctx.fillRect(ux - 3, uy - 2, 7, 2);
+    ctx.fillStyle = '#fff8ec88';
+    ctx.fillRect(ux - 2, uy - 2, 3, 1);
+  }
   gear(ctx, look, Math.round(x), Math.round(y), facing);
 }
 

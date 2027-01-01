@@ -66,12 +66,18 @@ export function settings(s: State, muted: boolean): string {
       ${button('devCoins', '+1,000', 1000, false, 'ghost')}
       ${button('devCoins', '+10,000', 10000, false, 'ghost')}
     </div>
+    <div class="row">
+      ${button('devCoins', '−1,000', -1000, false, 'ghost')}
+      ${button('devCoins', '−10,000', -10000, false, 'ghost')}
+    </div>
     <div class="row">${weatherBtns}</div>
     <ul class="list">
       <li><span>Upgrades & Gear<small>Max all upgrades & unlock Shed</small></span>${button('devMaxUpgrades', 'Max all')}</li>
+      <li><span>Reset Upgrades<small>Reset all upgrades & Shed back to 0</small></span>${button('devResetUpgrades', 'Reset', '', false, 'ghost')}</li>
       <li><span>Flowers<small>Unlock all 10 flower types</small></span>${button('devUnlockAll', 'Unlock')}</li>
       <li><span>Watering Can<small>Refill to max capacity</small></span>${button('devRefillCan', 'Refill', '', false, 'ghost')}</li>
-      <li><span>Day Cycle<small>Skip to next day or end current day</small></span>${button('devEndDay', 'End day', '', false, 'ghost')}</li>
+      <li><span>Day Cycle<small>End current day immediately</small></span>${button('devEndDay', 'End day', '', false, 'ghost')}</li>
+      <li><span>Reset All<small>Wipe progress and start a fresh game</small></span>${button('devResetAll', 'Reset all', '', false, 'ghost')}</li>
     </ul>
     ${button('burger', '← Back to menu', '', false, 'ghost wide')}`;
 }

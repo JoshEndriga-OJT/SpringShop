@@ -73,11 +73,12 @@ export const PRICES: Record<PriceLevel, { mult: number; chance: number; label: s
   high: { mult: 1.7, chance: 0.45, label: 'High' },
 };
 
-export type Weather = 'clear' | 'sun' | 'rain';
+export type Weather = 'clear' | 'sun' | 'rain' | 'cold';
 export const WEATHER: Record<Weather, { icon: string; name: string; info: string }> = {
   clear: { icon: '⛅', name: 'Calm', info: 'A normal day.' },
-  sun: { icon: '☀️', name: 'Sunburst', info: 'Watered flowers grow 25% faster.' },
+  sun: { icon: '☀️', name: 'Sunburst', info: 'Very hot! Watered flowers grow 25% faster.' },
   rain: { icon: '🌧️', name: 'Light Rain', info: 'Planted plots water themselves.' },
+  cold: { icon: '❄️', name: 'Cold Snap', info: 'Chilly day — flowers grow 20% slower.' },
 };
 
 export interface Award {

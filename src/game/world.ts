@@ -1,6 +1,6 @@
 import { FLOWERS, TILE } from './data';
 import * as R from './rules';
-import { GRASS_FLOWER, parsePlotKey, plotKey, type State } from './state';
+import { DEFAULT_DECOR_POS, GRASS_FLOWER, parsePlotKey, plotKey, type DecorId, type State } from './state';
 
 export interface Rect { x: number; y: number; w: number; h: number }
 export interface Point { x: number; y: number }
@@ -15,7 +15,20 @@ export const HOUSE: Rect = { x: 96, y: 18, w: 64, h: 42 };
 export const SHED: Rect = { x: 248, y: 34, w: 28, h: 22 };
 export const STALL: Rect = { x: 164, y: 244, w: 72, h: 18 };
 export const FOUNTAIN: Rect = { x: 292, y: 40, w: 22, h: 14 };
-export const SPOTS: Point[] = [{ x: 132, y: 264 }, { x: 268, y: 264 }];
+/** Up to 3 waiting customers on the left and 3 on the right of the stall. */
+export const SPOTS: Point[] = [
+  { x: 132, y: 264 }, { x: 112, y: 264 }, { x: 92, y: 264 },
+  { x: 268, y: 264 }, { x: 288, y: 264 }, { x: 308, y: 264 },
+];
+
+export const DECOR_IDS: readonly DecorId[] = ['pots', 'lantern', 'gnome', 'fountain'];
+
+export const decorAt = (s: State, id: DecorId): TilePos => s.decorPos?.[id] ?? DEFAULT_DECOR_POS[id];
+
+export const decorRect = (s: State, id: DecorId): Rect => {
+  const { gx, gy } = decorAt(s, id);
+  return tileRect(gx, gy);
+};
 
 export const HELPER_HOME: Point = { x: 120, y: 74 };
 export const POND: Rect = { x: 320, y: 144, w: 48, h: 48 };
@@ -112,7 +125,7 @@ export function solids(s: State): Rect[] {
     STALL,
     POND,
     ...TREES,
-    ...(s.upgrades.fountain ? [FOUNTAIN] : []),
+    ...DECOR_IDS.filter((id) => s.upgrades[id] > 0 && id === 'fountain').map((id) => decorRect(s, id)),
     ...placedDevices(s).map((d) => deviceRect(d.at.gx, d.at.gy)),
   ];
 }
@@ -131,6 +144,7 @@ export type Target =
   | { kind: 'plot'; key: string; gx: number; gy: number }
   | { kind: 'drop'; id: number }
   | { kind: 'device'; id: number }
+  | { kind: 'decor'; id: DecorId }
   | { kind: 'stall' }
   | { kind: 'house' }
   | { kind: 'shed' }
@@ -162,6 +176,11 @@ export function spots(s: State, slots: Map<number, number>): Spot[] {
       list.push({ target: { kind: 'device', id: d.id }, rect });
     } else if (d.type === 'well' || d.type === 'pump') {
       list.push({ target: { kind: 'water', id: d.id }, rect });
+    }
+  }
+  if (s.held.kind === 'hands') {
+    for (const id of DECOR_IDS) {
+      if (s.upgrades[id] > 0) list.push({ target: { kind: 'decor', id }, rect: decorRect(s, id) });
     }
   }
   for (const o of s.orders) {
@@ -203,6 +222,7 @@ export function prompt(s: State, t: Target | null, canDig: boolean): Prompt | nu
   if (t.kind === 'house') return p('House');
   if (t.kind === 'shed') return p('Shed');
   if (t.kind === 'device') return p('Move');
+  if (t.kind === 'decor') return p('Move');
   if (t.kind === 'drop') {
     const d = s.drops.find((x) => x.id === t.id);
     if (!d) return p('Pick up');

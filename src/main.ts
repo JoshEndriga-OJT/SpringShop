@@ -2,7 +2,7 @@ import './style.css';
 import { AWARDS, DAY_SECONDS, UPGRADES, UPGRADE_IDS, WEATHER, type DeviceType, type PriceLevel, type UpgradeId, type Weather } from './game/data';
 import * as R from './game/rules';
 import { parseSave, refundFor, SAVE_KEY } from './game/save';
-import { newGame, type Device, type State } from './game/state';
+import { newGame, type DecorId, type Device, type State } from './game/state';
 import * as W from './game/world';
 import { isMuted, play, toggleMute, type Sound } from './ui/audio';
 import { createInput, type Command } from './ui/input';
@@ -29,6 +29,8 @@ let busy = 0;
 let houseTab: V.HouseTab = 'seeds';
 /** Structure currently being placed/moved, and where to put it back if canceled. */
 let placing: { id: number; from: Device['at'] } | null = null;
+/** Decoration currently being moved, and where to put it back if canceled. */
+let placingDecor: { id: DecorId; from: { gx: number; gy: number } } | null = null;
 let autoOpened: 'house' | 'stall' | 'shed' | null = null;
 let zoom = 1;
 let dayTransition: { night: boolean; elapsed: number; duration: number } | null = null;
@@ -60,6 +62,7 @@ function resetScene(): void {
   scene.helper = { ...W.HELPER_HOME, key: null, action: null, work: 0, moving: false, carrying: null };
   busy = 0;
   placing = null;
+  placingDecor = null;
   scene.ghost = null;
   scene.digPreview = [];
   scene.digging = null;
@@ -158,7 +161,14 @@ const FACING = { down: { x: 0, y: 1 }, up: { x: 0, y: -1 }, left: { x: -1, y: 0 
 function seat(s: State): void {
   for (const id of scene.slots.keys()) if (!s.orders.some((o) => o.id === id)) scene.slots.delete(id);
   for (const o of s.orders) {
-    if (!scene.slots.has(o.id)) scene.slots.set(o.id, [...scene.slots.values()].includes(0) ? 1 : 0);
+    if (!scene.slots.has(o.id)) {
+      const used = new Set(scene.slots.values());
+      let slot = 0;
+      for (let i = 0; i < W.SPOTS.length; i++) {
+        if (!used.has(i)) { slot = i; break; }
+      }
+      scene.slots.set(o.id, slot);
+    }
   }
 }
 
@@ -190,16 +200,18 @@ function render(): void {
   const prompt = W.prompt(s, scene.target, digList.length > 0);
   const button = $<HTMLButtonElement>('interact');
   const heldDev = heldDevice();
-  html(button, heldDev ? 'Place' : scene.digging ? 'Digging…' : prompt ? prompt.label : '…');
-  button.disabled = heldDev ? !placeTarget(s, heldDev).ok : !!scene.digging || !prompt?.enabled;
+  const isMovingSomething = !!heldDev || !!placingDecor;
+  const decorOk = placingDecor ? W.canPlaceDevice(s, -1, W.ghostSpot(scene.player, FACING[scene.facing]).gx, W.ghostSpot(scene.player, FACING[scene.facing]).gy) : false;
+  html(button, isMovingSomething ? 'Place' : scene.digging ? 'Digging…' : prompt ? prompt.label : '…');
+  button.disabled = heldDev ? !placeTarget(s, heldDev).ok : placingDecor ? !decorOk : !!scene.digging || !prompt?.enabled;
 
   const move = $<HTMLButtonElement>('move');
-  move.hidden = !heldDev;
+  move.hidden = !isMovingSomething;
   html(move, 'Cancel');
 
   const dropBtn = $<HTMLButtonElement>('drop');
-  dropBtn.hidden = !!heldDev || s.held.kind === 'hands';
-  $('hotbar').hidden = !!heldDev;
+  dropBtn.hidden = isMovingSomething || s.held.kind === 'hands';
+  $('hotbar').hidden = isMovingSomething;
 
   if (s.phase !== 'evening') {
     if (dayDialog.open) dayDialog.close();
@@ -245,6 +257,10 @@ function cancelPlacing(): void {
   const d = heldDevice();
   if (d && placing) d.at = placing.from;
   placing = null;
+  if (placingDecor && state) {
+    state.decorPos[placingDecor.id] = placingDecor.from;
+    placingDecor = null;
+  }
 }
 
 function openPanel(next: Panel): void {
@@ -324,6 +340,14 @@ function interact(): void {
     done(true, 'plant');
     return render();
   }
+  if (placingDecor) {
+    const { gx, gy } = W.ghostSpot(scene.player, FACING[scene.facing]);
+    if (!W.canPlaceDevice(s, -1, gx, gy)) return;
+    s.decorPos[placingDecor.id] = { gx, gy };
+    placingDecor = null;
+    done(true, 'plant');
+    return render();
+  }
   if (!t) {
     if (s.held.kind === 'shovel') startDigging(s);
     return render();
@@ -333,6 +357,15 @@ function interact(): void {
   if (t.kind === 'device') {
     if (s.held.kind === 'hands') {
       startPlacing(s, t.id);
+      render();
+    }
+    return;
+  }
+  if (t.kind === 'decor') {
+    if (s.held.kind === 'hands') {
+      cancelPlacing();
+      placingDecor = { id: t.id, from: W.decorAt(s, t.id) };
+      play('tap');
       render();
     }
     return;
@@ -456,7 +489,12 @@ const actions: Record<string, (s: State, arg: string) => void> = {
     startPlacing(s, Number(arg));
   },
   buyUp: (s, arg) => done(R.buyUpgrade(s, arg as UpgradeId), 'unlock', POOR),
-  devCoins: (s, arg) => { s.coins += Number(arg); done(true, 'coin'); toast(`+${Number(arg).toLocaleString('en-US')} coins`); },
+  devCoins: (s, arg) => {
+    const delta = Number(arg);
+    s.coins = Math.max(0, s.coins + delta);
+    done(true, 'coin');
+    toast(`${delta >= 0 ? '+' : '−'}${Math.abs(delta).toLocaleString('en-US')} coins`);
+  },
   devWeather: (s, arg) => {
     s.weather = arg as Weather;
     if (s.weather === 'rain' && s.phase === 'day') R.waterAll(s);
@@ -469,6 +507,13 @@ const actions: Record<string, (s: State, arg: string) => void> = {
     done(true, 'unlock');
     toast('All upgrades maxed & Shed unlocked.');
   },
+  devResetUpgrades: (s) => {
+    for (const id of UPGRADE_IDS) s.upgrades[id] = 0;
+    s.shed = false;
+    s.decorPos = {};
+    done(true, 'tap');
+    toast('All upgrades and Shed reset.');
+  },
   devUnlockAll: (s) => {
     s.unlocked = 10;
     done(true, 'unlock');
@@ -479,6 +524,15 @@ const actions: Record<string, (s: State, arg: string) => void> = {
     panel.close();
     R.endDay(s);
     announce([{ type: 'dayEnd' }]);
+    save();
+  },
+  devResetAll: () => {
+    if (!confirm('Reset all progress and start over?')) return;
+    panel.close();
+    state = newGame();
+    R.openShop(state);
+    resetScene();
+    startDayTransition(state, false);
     save();
   },
 };
@@ -732,8 +786,12 @@ function frame(now: number): void {
       openPanel({ kind: near });
     }
     const heldDev = heldDevice();
-    scene.ghost = heldDev && s.phase === 'day' ? { type: heldDev.type, ...placeTarget(s, heldDev) } : null;
-    scene.digPreview = !heldDev && !scene.digging && s.held.kind === 'shovel' && s.phase === 'day'
+    scene.ghost = heldDev && s.phase === 'day'
+      ? { type: heldDev.type, ...placeTarget(s, heldDev) }
+      : placingDecor && s.phase === 'day'
+        ? { type: placingDecor.id, ...W.ghostSpot(scene.player, FACING[scene.facing]), ok: W.canPlaceDevice(s, -1, W.ghostSpot(scene.player, FACING[scene.facing]).gx, W.ghostSpot(scene.player, FACING[scene.facing]).gy) }
+        : null;
+    scene.digPreview = !heldDev && !placingDecor && !scene.digging && s.held.kind === 'shovel' && s.phase === 'day'
       ? W.digTiles(s, scene.player, FACING[scene.facing])
       : [];
     scene.holdingCan = s.held.kind === 'can';

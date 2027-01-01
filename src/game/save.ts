@@ -1,6 +1,6 @@
 import { AWARDS, DAY_SECONDS, DEVICES, DEVICE_TYPES, FLOWERS, PRICES, TILE, UPGRADES, UPGRADE_IDS, WEATHER } from './data';
 import { STREAK_SECONDS } from './rules';
-import { emptyReport, GRASS_FLOWER, newGame, plotKey, type Device, type GroundDrop, type HeldItem, type Plant, type State, type Stock } from './state';
+import { emptyReport, GRASS_FLOWER, newGame, plotKey, type DecorId, type Device, type GroundDrop, type HeldItem, type Plant, type State, type Stock } from './state';
 
 export const SAVE_KEY = 'springshop.save.v1';
 
@@ -148,6 +148,14 @@ export function parseSave(text: string): State {
     if (grassQty > 0) drops.push({ id: drops.length + 1, kind: 'seed', flower: GRASS_FLOWER, qty: grassQty, gx: 14, gy: 6 });
   }
 
+  const decorPos: State['decorPos'] = {};
+  if (isObj(raw.decorPos)) {
+    for (const id of ['pots', 'lantern', 'gnome', 'fountain'] as DecorId[]) {
+      const pos = raw.decorPos[id];
+      if (isObj(pos)) decorPos[id] = { gx: int(pos.gx, 10, 1, 23), gy: int(pos.gy, 6, 2, 15) };
+    }
+  }
+
   const harvested = list(raw.harvested);
   return {
     ...s,
@@ -155,6 +163,7 @@ export function parseSave(text: string): State {
     shed: raw.shed === true || placed.length > 0,
     devices: placed,
     nextDeviceId: placed.length + 1,
+    decorPos,
     plots,
     held,
     drops,
@@ -172,14 +181,14 @@ export function parseSave(text: string): State {
     unlocked,
     stall: stocks(raw.stall),
     price: typeof raw.price === 'string' && Object.hasOwn(PRICES, raw.price) ? (raw.price as State['price']) : 'fair',
-    orders: list(raw.orders).filter(isObj).slice(0, 2).map((o, n) => ({
+    orders: list(raw.orders).filter(isObj).slice(0, 6).map((o, n) => ({
       id: n + 1,
       items: list(o.items).filter(isObj).slice(0, 3).map((i) => ({
         flower: int(i.flower, 0, 0, unlocked - 1),
         qty: int(i.qty, 1, 1, 3),
       })),
     })).filter((o) => o.items.length > 0),
-    nextOrderId: Math.min(2, list(raw.orders).length) + 1,
+    nextOrderId: Math.min(6, list(raw.orders).length) + 1,
     orderIn: num(raw.orderIn, 20, 0, 60),
     skipIn: num(raw.skipIn, 0, 0, 30),
     streak: int(raw.streak, 0, 0, 10),

@@ -1,7 +1,7 @@
 import { DAY_SECONDS, FLOWERS, TILE, type DeviceType } from '../game/data';
 import * as R from '../game/rules';
-import { GRASS_FLOWER, parsePlotKey, type State } from '../game/state';
-import { FOUNTAIN, helperWorkTime, HOUSE, POND, SHED, SPOTS, STALL, TREES, WORLD, type Helper, type Point, type Rect, type Target, type TilePos } from '../game/world';
+import { GRASS_FLOWER, parsePlotKey, type DecorId, type State } from '../game/state';
+import { decorAt, helperWorkTime, HOUSE, POND, SHED, SPOTS, STALL, TREES, WORLD, type Helper, type Point, type Rect, type Target, type TilePos } from '../game/world';
 import { customerLook, flower, GARDENER, HELPER_COLORS, HELPER_IDLE, HELPER_STEP, person, sprite, type Facing, type Look } from './art';
 
 type Ctx = CanvasRenderingContext2D;
@@ -17,8 +17,8 @@ export interface Scene {
   helper: Helper;
   walkers: Walker[];
   slots: Map<number, number>;
-  /** Structure being placed or moved: grid position and validity. */
-  ghost: { type: DeviceType; gx: number; gy: number; ok: boolean } | null;
+  /** Structure or decoration being placed or moved: grid position and validity. */
+  ghost: { type: DeviceType | DecorId; gx: number; gy: number; ok: boolean } | null;
   /** Tiles the shovel would dig right now. */
   digPreview: TilePos[];
   /** Active digging animation before plots finish forming. */
@@ -315,28 +315,32 @@ function awning(ctx: Ctx, s: State): void {
   }
 }
 
-function decor(ctx: Ctx, s: State, time: number): void {
-  if (s.upgrades.pots) {
-    for (const x of [146, 254]) {
-      box(ctx, '#c8693c', x, 248, 10, 8);
-      flower(ctx, x === 146 ? 1 : 3, 3, x + 5, 249);
-    }
-  }
-  if (s.upgrades.lantern) {
-    for (const x of [182, 214]) {
-      box(ctx, '#3a2233', x + 2, 62, 2, 12);
-      box(ctx, '#ffd45e', x, 56, 6, 7);
-    }
-  }
-  if (s.upgrades.gnome) sprite(ctx, ['..r..', '.rrr.', 'rrrrr', '.sss.', 'wwwww', '.www.', '.b.b.'], { r: '#d9363e', s: '#f4c39a', w: '#fff', b: '#3b3f6b' }, 108, 200);
-  if (s.upgrades.fountain) {
-    const { x, y, w, h } = FOUNTAIN;
-    box(ctx, '#8d99b5', x, y + 4, w, h - 4);
-    box(ctx, '#5cc8f5', x + 2, y + 6, w - 4, h - 9);
-    box(ctx, '#8d99b5', x + 9, y - 6, 4, 14);
+function drawDecorPiece(ctx: Ctx, id: DecorId, gx: number, gy: number, time: number): void {
+  const x = gx * TILE;
+  const y = gy * TILE;
+  if (id === 'pots') {
+    box(ctx, '#c8693c', x + 3, y + 6, 10, 8);
+    flower(ctx, 1, 3, x + 8, y + 7);
+  } else if (id === 'lantern') {
+    box(ctx, '#3a2233', x + 7, y + 6, 2, 10);
+    box(ctx, '#ffd45e', x + 5, y, 6, 7);
+  } else if (id === 'gnome') {
+    sprite(ctx, ['..r..', '.rrr.', 'rrrrr', '.sss.', 'wwwww', '.www.', '.b.b.'], { r: '#d9363e', s: '#f4c39a', w: '#fff', b: '#3b3f6b' }, x + 5, y + 6);
+  } else if (id === 'fountain') {
+    box(ctx, '#8d99b5', x, y + 4, 16, 10);
+    box(ctx, '#5cc8f5', x + 2, y + 6, 12, 5);
+    box(ctx, '#8d99b5', x + 6, y - 4, 4, 12);
     const lift = Math.floor(time * 6) % 2;
-    box(ctx, '#bfeeff', x + 5, y - 6 + lift, 3, 3);
-    box(ctx, '#bfeeff', x + 14, y - 5 - lift, 3, 3);
+    box(ctx, '#bfeeff', x + 3, y - 4 + lift, 3, 3);
+    box(ctx, '#bfeeff', x + 10, y - 3 - lift, 3, 3);
+  }
+}
+
+function decor(ctx: Ctx, s: State, time: number): void {
+  for (const id of ['pots', 'lantern', 'gnome', 'fountain'] as DecorId[]) {
+    if (!s.upgrades[id]) continue;
+    const pos = decorAt(s, id);
+    drawDecorPiece(ctx, id, pos.gx, pos.gy, time);
   }
 }
 
@@ -347,10 +351,18 @@ function bubble(ctx: Ctx, x: number, y: number, w: number, h: number): void {
   box(ctx, '#fff8ec', x - 1, y + h, 3, 2);
 }
 
+function weatherCustomerLook(s: State, n: number): Look {
+  const base = customerLook(n);
+  if (s.weather === 'rain') return { ...base, umbrella: ['#49b8ff', '#e8506e', '#ffd95c'][n % 3] };
+  if (s.weather === 'sun') return { ...base, umbrella: '#fff1dc' };
+  if (s.weather === 'cold') return { ...base, coldCoat: true };
+  return base;
+}
+
 function orders(ctx: Ctx, s: State, scene: Scene): void {
   for (const o of s.orders) {
     const at = SPOTS[scene.slots.get(o.id) ?? 0];
-    person(ctx, customerLook(o.id), at.x, at.y, 'up', 0);
+    person(ctx, weatherCustomerLook(s, o.id), at.x, at.y, 'up', 0);
     const w = o.items.length * 17 + 2;
     const left = Math.min(WORLD.w - w - 2, Math.max(2, Math.round(at.x - w / 2)));
     bubble(ctx, at.x, at.y - 37, w, 19);
@@ -474,7 +486,7 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
 
   for (const w of scene.walkers) {
     const moving = w.age < 1.5 || w.age > 2.5;
-    person(ctx, customerLook(w.look), w.x, 292, moving ? 'right' : 'up', moving ? 1 + (Math.floor(w.age * 7) % 2) : 0);
+    person(ctx, weatherCustomerLook(s, w.look), w.x, 292, moving ? 'right' : 'up', moving ? 1 + (Math.floor(w.age * 7) % 2) : 0);
     if (!moving) {
       ctx.font = '8px "Pixelify Sans", monospace';
       const width = Math.ceil(ctx.measureText(w.text).width) + 16;
@@ -488,9 +500,11 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
 
   const ghost = scene.ghost;
   if (ghost) {
-    drawRadius(ctx, s, ghost.type, ghost.gx, ghost.gy);
+    const isDecor = ghost.type === 'pots' || ghost.type === 'lantern' || ghost.type === 'gnome' || ghost.type === 'fountain';
+    if (!isDecor) drawRadius(ctx, s, ghost.type as DeviceType, ghost.gx, ghost.gy);
     ctx.globalAlpha = 0.7;
-    device(ctx, ghost.type, ghost.gx, ghost.gy, time);
+    if (isDecor) drawDecorPiece(ctx, ghost.type as DecorId, ghost.gx, ghost.gy, time);
+    else device(ctx, ghost.type as DeviceType, ghost.gx, ghost.gy, time);
     ctx.globalAlpha = 1;
     box(ctx, ghost.ok ? '#8dffab' : '#ff5f6d', ghost.gx * TILE, ghost.gy * TILE + TILE - 2, TILE, 2);
   }
@@ -499,6 +513,10 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
   if (s.weather === 'rain') {
     for (let i = 0; i < 90; i++) {
       box(ctx, '#bfe4ff99', (i * 47 + time * 20) % WORLD.w, (i * 89 + time * 160) % WORLD.h, 1, 4);
+    }
+  } else if (s.weather === 'cold') {
+    for (let i = 0; i < 65; i++) {
+      box(ctx, '#ffffffbb', (i * 67 + Math.sin(time + i) * 6 + WORLD.w) % WORLD.w, (i * 53 + time * 24) % WORLD.h, 2, 2);
     }
   }
   if (scene.transitionTint && scene.transitionTint[3] > 0) {

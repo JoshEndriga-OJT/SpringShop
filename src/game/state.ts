@@ -54,12 +54,23 @@ export type HeldItem =
   | { kind: 'seed'; flower: number; qty: number }
   | { kind: 'product'; flower: number; qty: number };
 
+export type DecorId = 'pots' | 'lantern' | 'gnome' | 'fountain';
+
+export const DEFAULT_DECOR_POS: Record<DecorId, { gx: number; gy: number }> = {
+  pots: { gx: 9, gy: 15 },
+  lantern: { gx: 11, gy: 4 },
+  gnome: { gx: 7, gy: 12 },
+  fountain: { gx: 18, gy: 2 },
+};
+
 export interface State {
   version: 5;
   water: number;
   shed: boolean;
   devices: Device[];
   nextDeviceId: number;
+  /** Custom grid positions for owned movable decorations. */
+  decorPos: Partial<Record<DecorId, { gx: number; gy: number }>>;
   /** Map of `"gx,gy"` -> Plant or null (empty dug 1x1 plot). */
   plots: Record<string, Plant | null>;
   /** The single item currently held by the player (hands = empty). */
@@ -112,6 +123,7 @@ export function newGame(): State {
     shed: false,
     devices: [],
     nextDeviceId: 1,
+    decorPos: {},
     plots: {},
     held: { kind: 'hands' },
     drops: [

@@ -391,7 +391,7 @@ export function buyUpgrade(s: State, id: UpgradeId): boolean {
 
 function rollWeather(rng: Rng): Weather {
   const roll = rng();
-  return roll < 0.25 ? 'rain' : roll < 0.5 ? 'sun' : 'clear';
+  return roll < 0.22 ? 'rain' : roll < 0.44 ? 'sun' : roll < 0.66 ? 'cold' : 'clear';
 }
 
 export function prepareMorning(s: State, rng: Rng): void {
@@ -457,7 +457,8 @@ export function tick(s: State, dt: number, rng: Rng): GameEvent[] {
   const events: GameEvent[] = [];
   if (s.phase !== 'day') return events;
   const step = Math.min(dt, s.timeLeft);
-  const speed = (s.weather === 'sun' ? 1.25 : 1) * (s.upgrades.fountain ? 1.1 : 1);
+  const weatherSpeed = s.weather === 'sun' ? 1.25 : s.weather === 'cold' ? 0.8 : 1;
+  const speed = weatherSpeed * (s.upgrades.fountain ? 1.1 : 1);
   const covered = coveredPlots(s);
   const weedRate = s.upgrades.gnome ? 0.002 : 0.004;
 
@@ -492,11 +493,11 @@ export function tick(s: State, dt: number, rng: Rng): GameEvent[] {
   s.skipIn = Math.max(0, s.skipIn - step);
   s.streakLeft = Math.max(0, s.streakLeft - step);
   if (s.streakLeft === 0) s.streak = 0;
-  if (s.orders.length < 2) {
+  if (s.orders.length < 6) {
     s.orderIn -= step;
     if (s.orderIn <= 0) {
       s.orders.push(makeOrder(s, rng));
-      s.orderIn = 25;
+      s.orderIn = 22;
     }
   }
 
