@@ -37,6 +37,8 @@ export interface Scene {
   passers: Passerby[];
   car: Car | null;
   slots: Map<number, number>;
+  /** Walk-in animation state for special order customers walking from left/right edge. */
+  orderWalk: Map<number, { x: number; dir: 1 | -1 }>;
   /** Structure or decoration being placed or moved: grid position and validity. */
   ghost: { type: DeviceType | DecorId; gx: number; gy: number; ok: boolean } | null;
   /** Tiles the shovel would dig right now. */
@@ -79,8 +81,8 @@ function ground(ctx: Ctx): void {
     const y = (i * 151) % WORLD.h;
     box(ctx, i % 3 ? '#4f9a3f' : '#79c45c', x, y, 2, 1);
   }
-  box(ctx, '#b9a894', -200, 270, WORLD.w + 400, 26);
-  for (let x = 0; x < WORLD.w; x += 16) box(ctx, '#a3917d', x, 282, 8, 2);
+  box(ctx, '#b9a894', -200, 282, WORLD.w + 400, 30);
+  for (let x = 0; x < WORLD.w; x += 16) box(ctx, '#a3917d', x, 296, 8, 2);
   for (let x = 4; x < WORLD.w; x += 12) {
     box(ctx, '#e9d7b5', x, 6, 4, 10);
     box(ctx, '#c9b08a', x - 4, 9, 12, 2);
@@ -382,6 +384,12 @@ function weatherCustomerLook(s: State, n: number): Look {
 function orders(ctx: Ctx, s: State, scene: Scene): void {
   for (const o of s.orders) {
     const at = SPOTS[scene.slots.get(o.id) ?? 0];
+    const walk = scene.orderWalk.get(o.id);
+    if (walk) {
+      const stepFrame = 1 + (Math.floor(scene.time * 7) % 2);
+      person(ctx, weatherCustomerLook(s, o.id), walk.x, at.y, walk.dir === 1 ? 'right' : 'left', stepFrame);
+      continue;
+    }
     person(ctx, weatherCustomerLook(s, o.id), at.x, at.y, 'up', 0);
     const w = o.items.length * 17 + 2;
     const left = Math.min(WORLD.w - w - 2, Math.max(2, Math.round(at.x - w / 2)));
@@ -441,7 +449,7 @@ function drawDigging(ctx: Ctx, digging: NonNullable<Scene['digging']>, time: num
 
 function drawCar(ctx: Ctx, car: Car, time: number): void {
   const x = Math.round(car.x);
-  const y = 282 + (Math.floor(time * 12) % 2 ? 0 : 1);
+  const y = 294 + (Math.floor(time * 12) % 2 ? 0 : 1);
   // Shadow
   box(ctx, '#0004', x - 14, y + 8, 28, 3);
   // Wheels
@@ -536,13 +544,13 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
     const running = p.speed > 40;
     const stepFrame = p.state === 'look' ? 0 : 1 + (Math.floor(time * (running ? 11 : 6)) % 2);
     const facing: Facing = p.state === 'look' ? 'up' : p.dir === 1 ? 'right' : 'left';
-    person(ctx, weatherCustomerLook(s, p.look), p.x, 272, facing, stepFrame);
+    person(ctx, weatherCustomerLook(s, p.look), p.x, 276, facing, stepFrame);
     if (p.state === 'look' && p.note) {
       ctx.font = '7px "Pixelify Sans", monospace';
       const width = Math.ceil(ctx.measureText(p.note).width) + 8;
-      bubble(ctx, p.x, 244, width, 11);
+      bubble(ctx, p.x, 248, width, 11);
       ctx.fillStyle = '#2a1b2e';
-      ctx.fillText(p.note, Math.round(p.x - width / 2) + 4, 252);
+      ctx.fillText(p.note, Math.round(p.x - width / 2) + 4, 256);
     }
   }
 

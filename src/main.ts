@@ -49,6 +49,7 @@ const scene: Scene = {
   passers: [],
   car: null,
   slots: new Map(),
+  orderWalk: new Map(),
   ghost: null,
   digPreview: [],
   digging: null,
@@ -63,6 +64,7 @@ function resetScene(): void {
   scene.passers = [];
   scene.car = null;
   scene.slots.clear();
+  scene.orderWalk.clear();
   scene.helper = { ...W.HELPER_HOME, key: null, action: null, work: 0, moving: false, carrying: null };
   busy = 0;
   placing = null;
@@ -163,7 +165,12 @@ const playing = (): boolean => !!state && !inMenu && !panel.open && !dayDialog.o
 const FACING = { down: { x: 0, y: 1 }, up: { x: 0, y: -1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 
 function seat(s: State): void {
-  for (const id of scene.slots.keys()) if (!s.orders.some((o) => o.id === id)) scene.slots.delete(id);
+  for (const id of scene.slots.keys()) {
+    if (!s.orders.some((o) => o.id === id)) {
+      scene.slots.delete(id);
+      scene.orderWalk.delete(id);
+    }
+  }
   for (const o of s.orders) {
     if (!scene.slots.has(o.id)) {
       const used = new Set(scene.slots.values());
@@ -172,6 +179,9 @@ function seat(s: State): void {
         if (!used.has(i)) { slot = i; break; }
       }
       scene.slots.set(o.id, slot);
+      // Left-side slots (0..2) walk in from left edge; right-side slots (3..5) walk in from right edge.
+      const dir: 1 | -1 = slot < 3 ? 1 : -1;
+      scene.orderWalk.set(o.id, { x: dir === 1 ? -16 : W.WORLD.w + 16, dir });
     }
   }
 }
@@ -290,6 +300,10 @@ function announce(events: R.GameEvent[]): void {
     } else if (e.type === 'dayEnd') {
       cancelPlacing();
       scene.digging = null;
+      scene.slots.clear();
+      scene.orderWalk.clear();
+      scene.passers = [];
+      scene.car = null;
       panel.close();
       input.reset();
       play('unlock');
@@ -776,6 +790,22 @@ function frame(now: number): void {
         w.x = walkerX(w.age);
       }
       scene.walkers = scene.walkers.filter((w) => w.age < WALK_SECONDS);
+
+      // Walk newly-arrived special order customers from left/right edge to their spot in line.
+      for (const [id, walk] of scene.orderWalk.entries()) {
+        const slot = scene.slots.get(id);
+        if (slot === undefined) {
+          scene.orderWalk.delete(id);
+          continue;
+        }
+        const targetX = W.SPOTS[slot].x;
+        const step = 38 * dt;
+        if (Math.abs(targetX - walk.x) <= step) {
+          scene.orderWalk.delete(id);
+        } else {
+          walk.x += (targetX > walk.x ? 1 : -1) * step;
+        }
+      }
 
       // Ambient walking/running people along the sidewalk below waiting customers.
       passerIn -= dt;

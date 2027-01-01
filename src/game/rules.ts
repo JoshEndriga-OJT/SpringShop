@@ -424,6 +424,8 @@ export function endDay(s: State): void {
   }
   s.report.fee = stallFee(s);
   s.coins -= s.report.fee;
+  s.orders = [];
+  s.orderIn = 12;
   s.phase = 'evening';
   s.timeLeft = 0;
   s.streak = 0;
