@@ -226,9 +226,11 @@ export function tend(s: State, key: string, fromBot = false): GameEvent | null {
     s.report.picked++;
     return { type: 'harvest' };
   }
-  if (!p.watered && !fromBot && s.held.kind === 'can') {
-    if (s.water <= 0) return null;
-    s.water--;
+  if (!p.watered && (fromBot || s.held.kind === 'can')) {
+    if (!fromBot) {
+      if (s.water <= 0) return null;
+      s.water--;
+    }
     p.watered = true;
     return { type: 'water' };
   }

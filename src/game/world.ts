@@ -229,33 +229,59 @@ export function prompt(s: State, t: Target | null, canDig: boolean): Prompt | nu
   return p(`Growing ${Math.floor(plant.progress * 100)}%`, false);
 }
 
-export interface Helper extends Point { key: string | null }
+export type HelperAction = 'harvest' | 'water' | 'weed';
+export interface Helper extends Point {
+  key: string | null;
+  action: HelperAction | null;
+  work: number;
+  moving: boolean;
+}
 
-export function moveHelper(s: State, helper: Helper, dt: number): string | null {
-  const ripe = (key: string) => {
-    const plant = s.plots[key];
-    return !!plant && plant.flower !== GRASS_FLOWER && plant.progress >= 1 && !plant.weed;
-  };
+/** Kid helper walks slower than the player (58 px/s) and speeds up with Helper Training. */
+export const helperSpeed = (s: State): number => [28, 38, 48, 56][s.upgrades.helper] ?? 56;
+
+/** Seconds the kid helper spends working on a plot before finishing the task. */
+export const helperWorkTime = (s: State): number => [1.8, 1.2, 0.75, 0.4][s.upgrades.helper] ?? 0.4;
+
+function helperTask(s: State, key: string): HelperAction | null {
+  const p = s.plots[key];
+  if (!p) return null;
+  if (p.flower !== GRASS_FLOWER && p.progress >= 1 && !p.weed && R.total(s.stall) < R.stallSize(s)) return 'harvest';
+  if (s.upgrades.helper >= 3 && p.weed) return 'weed';
+  if (s.upgrades.helper >= 2 && !p.watered) return 'water';
+  return null;
+}
+
+export function moveHelper(s: State, helper: Helper, dt: number): { key: string; action: HelperAction } | null {
   const at = (key: string): Point => {
     const { gx, gy } = parsePlotKey(key);
     return { x: gx * TILE + TILE / 2, y: gy * TILE + TILE + 2 };
   };
-  if (helper.key === null || !ripe(helper.key)) {
+  if (helper.key === null || !helperTask(s, helper.key)) {
     const far = (key: string) => Math.hypot(at(key).x - helper.x, at(key).y - helper.y);
-    const open = Object.keys(s.plots).filter(ripe);
-    helper.key = open.length && R.total(s.stall) < R.stallSize(s) ? open.reduce((a, b) => (far(a) <= far(b) ? a : b)) : null;
+    const open = Object.keys(s.plots).filter((k) => helperTask(s, k) !== null);
+    helper.key = open.length ? open.reduce((a, b) => (far(a) <= far(b) ? a : b)) : null;
+    helper.action = helper.key ? helperTask(s, helper.key) : null;
+    helper.work = 0;
   }
   const goal = helper.key === null ? HELPER_HOME : at(helper.key);
   const distance = Math.hypot(goal.x - helper.x, goal.y - helper.y);
-  const step = 36 * dt;
+  const step = helperSpeed(s) * dt;
   if (distance > step) {
     helper.x += ((goal.x - helper.x) / distance) * step;
     helper.y += ((goal.y - helper.y) / distance) * step;
+    helper.moving = true;
     return null;
   }
   helper.x = goal.x;
   helper.y = goal.y;
-  const reached = helper.key;
+  helper.moving = false;
+  if (helper.key === null || helper.action === null) return null;
+  helper.work += dt;
+  if (helper.work < helperWorkTime(s)) return null;
+  const done = { key: helper.key, action: helper.action };
   helper.key = null;
-  return reached;
+  helper.action = null;
+  helper.work = 0;
+  return done;
 }

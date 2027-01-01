@@ -90,10 +90,40 @@ function gear(ctx: Ctx, look: Look, x: number, y: number, facing: Facing): void 
   if (look.shears && facing !== 'up') fill('#dfe6f5', x - side * 3, y - 4, 2, 2);
 }
 
-export const HELPER = [
-  '....gg....', '....kk....', '.kkkkkkkk.', 'kmmmmmmmmk', 'kmwemmewmk', 'kmmmmmmmmk', 'kmmgggmmmk', '.kkkkkkkk.', '..k....k..',
+/** Small kid employee sprite (shorter and narrower than the adult gardener). */
+export const HELPER_IDLE = [
+  '..cccc..',
+  '.cccccc.',
+  '.cchhcc.',
+  '..ssss..',
+  '..sese..',
+  '..aaaa..',
+  '.saaaas.',
+  '..aaaa..',
+  '..pp.p..',
+  '..b..b..',
 ];
-export const HELPER_COLORS: Palette = { k: '#3a3f58', m: '#b9c3da', w: '#fff', e: '#23a6d5', g: '#6ee7a8' };
+export const HELPER_STEP = [
+  '..cccc..',
+  '.cccccc.',
+  '.cchhcc.',
+  '..ssss..',
+  '..sese..',
+  '..aaaa..',
+  '.saaaas.',
+  '..aaaa..',
+  '..p..pp.',
+  '..b...b.',
+];
+export const HELPER_COLORS: Palette = {
+  c: '#3fa37a', // green cap
+  h: '#6b3f22', // hair
+  s: '#f4c39a', // skin
+  e: '#2a1b2e', // eyes
+  a: '#ffd95c', // apron/shirt
+  p: '#3b3f6b', // shorts
+  b: '#4a2c1c', // shoes
+};
 
 const HEADS: string[][] = [
   ['...ooo...', '...ooo...', 'ooo.w.ooo', 'ooowwwooo', 'ooo.w.ooo', '...ooo...', '...ooo...'],

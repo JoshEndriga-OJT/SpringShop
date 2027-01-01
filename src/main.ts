@@ -40,7 +40,7 @@ const scene: Scene = {
   moving: false,
   time: 0,
   target: null,
-  helper: { ...W.HELPER_HOME, key: null },
+  helper: { ...W.HELPER_HOME, key: null, action: null, work: 0, moving: false },
   walkers: [],
   slots: new Map(),
   ghost: null,
@@ -54,7 +54,7 @@ function resetScene(): void {
   scene.facing = 'down';
   scene.walkers = [];
   scene.slots.clear();
-  scene.helper = { ...W.HELPER_HOME, key: null };
+  scene.helper = { ...W.HELPER_HOME, key: null, action: null, work: 0, moving: false };
   busy = 0;
   placing = null;
   scene.ghost = null;
@@ -567,9 +567,9 @@ function frame(now: number): void {
       if (pumped && R.fillCan(s)) play('water');
       announce([...R.tick(s, dt, rng), ...R.claimAwards(s)]);
       if (s.upgrades.bot) {
-        const key = W.moveHelper(s, scene.helper, dt);
-        if (key !== null && R.tend(s, key, true)) {
-          play('pop');
+        const job = W.moveHelper(s, scene.helper, dt);
+        if (job && R.tend(s, job.key, true)) {
+          play(job.action === 'water' ? 'water' : 'pop');
           save();
         }
       }

@@ -1,8 +1,8 @@
 import { DAY_SECONDS, TILE, type DeviceType } from '../game/data';
 import * as R from '../game/rules';
 import { GRASS_FLOWER, parsePlotKey, type State } from '../game/state';
-import { FOUNTAIN, HOUSE, POND, SHED, SPOTS, STALL, TREES, WORLD, type Helper, type Point, type Rect, type Target, type TilePos } from '../game/world';
-import { customerLook, flower, GARDENER, HELPER, HELPER_COLORS, person, sprite, type Facing, type Look } from './art';
+import { FOUNTAIN, helperWorkTime, HOUSE, POND, SHED, SPOTS, STALL, TREES, WORLD, type Helper, type Point, type Rect, type Target, type TilePos } from '../game/world';
+import { customerLook, flower, GARDENER, HELPER_COLORS, HELPER_IDLE, HELPER_STEP, person, sprite, type Facing, type Look } from './art';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -440,7 +440,17 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
     me();
   }
 
-  if (s.upgrades.bot) sprite(ctx, HELPER, HELPER_COLORS, scene.helper.x - 5, scene.helper.y - 11 + Math.round(Math.sin(time * 6)));
+  if (s.upgrades.bot) {
+    const h = scene.helper;
+    const rows = h.moving && Math.floor(time * 7) % 2 ? HELPER_STEP : HELPER_IDLE;
+    box(ctx, '#0003', h.x - 3, h.y - 1, 6, 2);
+    sprite(ctx, rows, HELPER_COLORS, h.x - 4, h.y - 10);
+    if (h.work > 0 && h.action) {
+      const pct = Math.min(1, h.work / helperWorkTime(s));
+      box(ctx, '#2a1b2e', h.x - 5, h.y - 13, 10, 2);
+      box(ctx, h.action === 'water' ? '#7fe0ff' : h.action === 'weed' ? '#8dffab' : '#ffd95c', h.x - 4, h.y - 12, Math.max(1, Math.round(8 * pct)), 1);
+    }
+  }
   trees(ctx, false, player.y);
   const [r, g, b, alpha] = skyTint(s.phase === 'day' ? 1 - s.timeLeft / DAY_SECONDS : s.phase === 'evening' ? 1 : 0);
   if (alpha > 0) box(ctx, `rgba(${r | 0}, ${g | 0}, ${b | 0}, ${alpha})`, -200, -200, WORLD.w + 400, WORLD.h + 400);
