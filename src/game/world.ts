@@ -68,6 +68,7 @@ export function canDigTile(s: State, gx: number, gy: number): boolean {
   if (gx < 1 || gx >= GRID_W - 1 || gy < 4 || gy >= 15) return false;
   const key = plotKey(gx, gy);
   if (Object.hasOwn(s.plots, key)) return false;
+  if (s.drops.some((d) => d.gx === gx && d.gy === gy)) return false;
   const r = tileRect(gx, gy);
   return !blockedRects(s).some((t) => overlap(r, t));
 }
@@ -139,12 +140,14 @@ export type Target =
 export interface Spot { target: Target; rect: Rect }
 
 export function spots(s: State, slots: Map<number, number>): Spot[] {
-  const list: Spot[] = Object.keys(s.plots).map((key) => {
-    const { gx, gy } = parsePlotKey(key);
-    return { target: { kind: 'plot', key, gx, gy }, rect: tileRect(gx, gy) };
-  });
+  const list: Spot[] = [];
+  // Drops go before plots so an item resting on a plot can always be picked up.
   for (const drop of s.drops) {
     list.push({ target: { kind: 'drop', id: drop.id }, rect: tileRect(drop.gx, drop.gy) });
+  }
+  for (const key of Object.keys(s.plots)) {
+    const { gx, gy } = parsePlotKey(key);
+    list.push({ target: { kind: 'plot', key, gx, gy }, rect: tileRect(gx, gy) });
   }
   list.push(
     { target: { kind: 'stall' }, rect: STALL },
@@ -181,7 +184,8 @@ export function nearest(p: Point, facing: Point, list: Spot[]): Target | null {
     const cx = rect.x + rect.w / 2 - me.x;
     const cy = rect.y + rect.h / 2 - me.y;
     const ahead = (cx * facing.x + cy * facing.y) / (Math.hypot(cx, cy) || 1);
-    const score = gap - ahead * 4;
+    const priority = target.kind === 'drop' ? 2 : 0;
+    const score = gap - ahead * 4 - priority;
     if (score < bestScore) {
       bestScore = score;
       best = target;

@@ -200,4 +200,14 @@ describe('world, shed and sprinklers', () => {
     expect(s.forecast[0]).toBe(dayAfter);
     expect(s.forecast[1]).toBe('rain');
   });
+
+  it('blocks digging under a dropped item and prioritizes picking up drops over plots', () => {
+    const s = open();
+    const drop = s.drops.find((d) => d.kind === 'shovel')!;
+    expect(W.canDigTile(s, drop.gx, drop.gy)).toBe(false);
+    // Even if a plot and drop share a tile, nearest() chooses the drop so it stays pickable.
+    s.plots[plotKey(drop.gx, drop.gy)] = null;
+    const target = W.nearest(W.tileCenter(drop.gx, drop.gy), { x: 0, y: 1 }, W.spots(s, new Map()));
+    expect(target).toEqual({ kind: 'drop', id: drop.id });
+  });
 });
