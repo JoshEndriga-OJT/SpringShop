@@ -31,6 +31,9 @@ let houseTab: V.HouseTab = 'seeds';
 /** Structure being placed from the Shed, and where to put it back if canceled. */
 let placing: { id: number; from: Device['at'] } | null = null;
 let autoOpened: 'house' | 'stall' | 'shed' | null = null;
+let zoom = 1;
+
+const clampZoom = (z: number): number => Math.min(3, Math.max(1, Math.round(z * 100) / 100));
 
 const scene: Scene = {
   player: { ...W.SPAWN },
@@ -463,6 +466,8 @@ document.addEventListener('click', (event) => {
   else if (act === 'guide' || act === 'house' || act === 'shed') return openPanel({ kind: act });
   else if (act === 'houseTab') { houseTab = arg as V.HouseTab; play('tap'); $('panel-body').scrollTop = 0; }
   else if (act === 'close') panel.close();
+  else if (act === 'zoomIn') { zoom = clampZoom(zoom + 0.5); play('tap'); }
+  else if (act === 'zoomOut') { zoom = clampZoom(zoom - 0.5); play('tap'); }
   else if (act === 'export') exportSave();
   else if (act === 'import') $('import').click();
   else if (state) actions[act]?.(state, arg);
@@ -514,7 +519,8 @@ $<HTMLInputElement>('import').addEventListener('change', async (event) => {
 function draw(s: State): void {
   const { clientWidth: cw, clientHeight: ch } = canvas;
   if (!cw || !ch) return;
-  const scale = Math.max(3, Math.min(Math.floor(cw / 120), Math.floor(ch / 160)));
+  const baseScale = Math.max(2, Math.min(cw / 260, ch / 170));
+  const scale = Math.max(2, Math.min(8, baseScale * zoom));
   const vw = Math.ceil(cw / scale);
   const vh = Math.ceil(ch / scale);
   if (canvas.width !== vw || canvas.height !== vh) {
@@ -525,11 +531,42 @@ function draw(s: State): void {
   const follow = (at: number, view: number, size: number, extra: number) =>
     view >= size + extra ? (size + extra - view) / 2 : Math.min(size + extra - view, Math.max(0, at - view / 2));
   const camX = Math.round(follow(scene.player.x, vw, W.WORLD.w, 0));
-  const camY = Math.round(follow(scene.player.y, vh, W.WORLD.h, Math.ceil(170 / scale)));
+  const camY = Math.round(follow(scene.player.y, vh, W.WORLD.h, Math.ceil(110 / scale)));
   ctx.setTransform(1, 0, 0, 1, -camX, -camY);
   const spot = scene.target && W.spots(s, scene.slots).find((x) => JSON.stringify(x.target) === JSON.stringify(scene.target));
   drawScene(ctx, s, scene, spot ? spot.rect : null);
 }
+
+// Two-finger pinch-to-zoom on mobile and wheel zoom on desktop.
+const touchPts = new Map<number, { x: number; y: number }>();
+let pinchDist = 0;
+const ptDist = () => {
+  const [a, b] = [...touchPts.values()];
+  return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+};
+canvas.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'touch') return;
+  touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touchPts.size === 2) pinchDist = ptDist();
+});
+canvas.addEventListener('pointermove', (e) => {
+  if (!touchPts.has(e.pointerId)) return;
+  touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touchPts.size === 2) {
+    const next = ptDist();
+    if (pinchDist > 0 && next > 0) zoom = clampZoom(zoom * (next / pinchDist));
+    pinchDist = next;
+  }
+});
+const endTouch = (e: PointerEvent) => {
+  touchPts.delete(e.pointerId);
+  if (touchPts.size < 2) pinchDist = 0;
+};
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) canvas.addEventListener(ev, endTouch);
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  zoom = clampZoom(zoom + (e.deltaY < 0 ? 0.25 : -0.25));
+}, { passive: false });
 
 let last = performance.now();
 let sinceSave = 0;
