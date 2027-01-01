@@ -196,6 +196,37 @@ export function plant(s: State, key: string): boolean {
   return true;
 }
 
+/** Plants 1 seed onto an empty plot from a dropped ground seed pack (used by the kid helper). */
+export function helperPlant(s: State, key: string): boolean {
+  if (s.phase !== 'day' || !Object.hasOwn(s.plots, key) || s.plots[key] !== null) return false;
+  const drop = s.drops.find((d) => d.kind === 'seed' && typeof d.flower === 'number' && d.flower >= 0 && d.flower < s.unlocked && d.qty > 0);
+  if (!drop || drop.flower === undefined) return false;
+  const flower = drop.flower;
+  drop.qty--;
+  if (drop.qty <= 0) s.drops = s.drops.filter((d) => d !== drop);
+  s.plots[key] = { flower, watered: s.weather === 'rain', progress: 0, dryFor: 0, weed: false };
+  return true;
+}
+
+/** Harvests a ripe flower for the kid helper to carry to the stall. Returns the flower id or null. */
+export function helperHarvest(s: State, key: string): number | null {
+  const p = s.plots[key];
+  if (s.phase !== 'day' || !p || p.weed || p.flower === GRASS_FLOWER || p.progress < 1) return null;
+  if (total(s.stall) >= stallSize(s)) return null;
+  const flower = p.flower;
+  s.plots[key] = null;
+  s.harvested[flower]++;
+  s.report.picked++;
+  return flower;
+}
+
+/** Places a flower carried by the kid helper onto the stall. */
+export function helperStock(s: State, flower: number): boolean {
+  if (total(s.stall) >= stallSize(s)) return false;
+  s.stall[flower][0]++;
+  return true;
+}
+
 /** Whether the player can pick up a ripe flower of type `flower` into their hands. */
 export const canPickProduct = (s: State, flower: number): boolean =>
   s.held.kind === 'hands' || (s.held.kind === 'product' && s.held.flower === flower);

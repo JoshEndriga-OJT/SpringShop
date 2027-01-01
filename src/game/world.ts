@@ -241,12 +241,13 @@ export function prompt(s: State, t: Target | null, canDig: boolean): Prompt | nu
   return p(`Growing ${Math.floor(plant.progress * 100)}%`, false);
 }
 
-export type HelperAction = 'harvest' | 'water' | 'weed';
+export type HelperAction = 'harvest' | 'water' | 'weed' | 'plant' | 'stock';
 export interface Helper extends Point {
   key: string | null;
   action: HelperAction | null;
   work: number;
   moving: boolean;
+  carrying: number | null;
 }
 
 /** Kid helper walks slower than the player (58 px/s) and speeds up with Helper Training. */
@@ -255,16 +256,38 @@ export const helperSpeed = (s: State): number => [28, 38, 48, 56][s.upgrades.hel
 /** Seconds the kid helper spends working on a plot before finishing the task. */
 export const helperWorkTime = (s: State): number => [1.8, 1.2, 0.75, 0.4][s.upgrades.helper] ?? 0.4;
 
+function hasGroundFlowerSeed(s: State): boolean {
+  return s.drops.some((d) => d.kind === 'seed' && typeof d.flower === 'number' && d.flower >= 0 && d.flower < s.unlocked && d.qty > 0);
+}
+
 function helperTask(s: State, key: string): HelperAction | null {
+  if (!Object.hasOwn(s.plots, key)) return null;
   const p = s.plots[key];
-  if (!p) return null;
-  if (p.flower !== GRASS_FLOWER && p.progress >= 1 && !p.weed && R.total(s.stall) < R.stallSize(s)) return 'harvest';
-  if (s.upgrades.helper >= 3 && p.weed) return 'weed';
-  if (s.upgrades.helper >= 2 && !p.watered) return 'water';
+  if (!p) return hasGroundFlowerSeed(s) ? 'plant' : null;
+  if (p.weed) return 'weed';
+  if (p.flower !== GRASS_FLOWER && p.progress >= 1 && R.total(s.stall) < R.stallSize(s)) return 'harvest';
+  if (!p.watered) return 'water';
   return null;
 }
 
 export function moveHelper(s: State, helper: Helper, dt: number): { key: string; action: HelperAction } | null {
+  // If carrying a harvested flower, walk straight to the stall to stock it.
+  if (helper.carrying !== null) {
+    const goal: Point = { x: STALL.x + STALL.w / 2, y: STALL.y - 2 };
+    const distance = Math.hypot(goal.x - helper.x, goal.y - helper.y);
+    const step = helperSpeed(s) * dt;
+    if (distance > step) {
+      helper.x += ((goal.x - helper.x) / distance) * step;
+      helper.y += ((goal.y - helper.y) / distance) * step;
+      helper.moving = true;
+      return null;
+    }
+    helper.x = goal.x;
+    helper.y = goal.y;
+    helper.moving = false;
+    return { key: '', action: 'stock' };
+  }
+
   const at = (key: string): Point => {
     const { gx, gy } = parsePlotKey(key);
     return { x: gx * TILE + TILE / 2, y: gy * TILE + TILE + 2 };

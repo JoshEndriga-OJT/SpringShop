@@ -42,7 +42,7 @@ const scene: Scene = {
   moving: false,
   time: 0,
   target: null,
-  helper: { ...W.HELPER_HOME, key: null, action: null, work: 0, moving: false },
+  helper: { ...W.HELPER_HOME, key: null, action: null, work: 0, moving: false, carrying: null },
   walkers: [],
   slots: new Map(),
   ghost: null,
@@ -57,7 +57,7 @@ function resetScene(): void {
   scene.facing = 'down';
   scene.walkers = [];
   scene.slots.clear();
-  scene.helper = { ...W.HELPER_HOME, key: null, action: null, work: 0, moving: false };
+  scene.helper = { ...W.HELPER_HOME, key: null, action: null, work: 0, moving: false, carrying: null };
   busy = 0;
   placing = null;
   scene.ghost = null;
@@ -685,9 +685,29 @@ function frame(now: number): void {
       announce([...R.tick(s, dt, rng), ...R.claimAwards(s)]);
       if (s.upgrades.bot) {
         const job = W.moveHelper(s, scene.helper, dt);
-        if (job && R.tend(s, job.key, true)) {
-          play(job.action === 'water' ? 'water' : 'pop');
-          save();
+        if (job) {
+          if (job.action === 'stock') {
+            if (scene.helper.carrying !== null && R.helperStock(s, scene.helper.carrying)) {
+              play('tap');
+              save();
+            }
+            scene.helper.carrying = null;
+          } else if (job.action === 'harvest') {
+            const flower = R.helperHarvest(s, job.key);
+            if (flower !== null) {
+              scene.helper.carrying = flower;
+              play('pop');
+              save();
+            }
+          } else if (job.action === 'plant') {
+            if (R.helperPlant(s, job.key)) {
+              play('plant');
+              save();
+            }
+          } else if (R.tend(s, job.key, true)) {
+            play(job.action === 'water' ? 'water' : 'pop');
+            save();
+          }
         }
       }
       for (const w of scene.walkers) {

@@ -455,10 +455,16 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
     const rows = h.moving && Math.floor(time * 7) % 2 ? HELPER_STEP : HELPER_IDLE;
     box(ctx, '#0003', h.x - 3, h.y - 1, 6, 2);
     sprite(ctx, rows, HELPER_COLORS, h.x - 4, h.y - 10);
-    if (h.work > 0 && h.action) {
+    if (h.carrying !== null) {
+      // Tiny carried flower above the kid helper on the way to the stall.
+      const col = FLOWERS[h.carrying]?.color ?? '#ff8fb1';
+      box(ctx, '#3a2233', h.x - 2, h.y - 15, 5, 4);
+      box(ctx, col, h.x - 1, h.y - 14, 3, 2);
+    } else if (h.work > 0 && h.action) {
       const pct = Math.min(1, h.work / helperWorkTime(s));
       box(ctx, '#2a1b2e', h.x - 5, h.y - 13, 10, 2);
-      box(ctx, h.action === 'water' ? '#7fe0ff' : h.action === 'weed' ? '#8dffab' : '#ffd95c', h.x - 4, h.y - 12, Math.max(1, Math.round(8 * pct)), 1);
+      const barCol = h.action === 'water' ? '#7fe0ff' : h.action === 'plant' ? '#8dffab' : h.action === 'weed' ? '#c6e04a' : '#ffd95c';
+      box(ctx, barCol, h.x - 4, h.y - 12, Math.max(1, Math.round(8 * pct)), 1);
     }
   }
   trees(ctx, false, player.y);
