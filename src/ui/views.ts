@@ -46,10 +46,52 @@ export function stall(s: State): string {
     <h3>In your hands</h3>${holding}`;
 }
 
-export function menu(muted: boolean): string {
-  return `<h2>Menu</h2>${button('guide', '📖 Field guide and awards', '', false, 'wide')}
-    ${button('mute', muted ? '🔇 Sound off' : '🔊 Sound on', '', false, 'ghost wide')}
+export function menu(): string {
+  return `<h2>Menu</h2>
+    ${button('close', 'Continue', '', false, 'wide')}
+    ${button('settings', '⚙️ Settings', '', false, 'ghost wide')}
+    ${button('help', '📖 Help', '', false, 'ghost wide')}
+    ${button('achievements', '🏆 Achievements', '', false, 'ghost wide')}
     ${button('menu', 'Main menu', '', false, 'ghost wide')}`;
+}
+
+export function settings(s: State, muted: boolean): string {
+  const weatherBtns = (Object.keys(WEATHER) as (keyof typeof WEATHER)[])
+    .map((w) => button('devWeather', `${WEATHER[w].icon} ${WEATHER[w].name}`, w, false, s.weather === w ? 'on' : 'ghost'))
+    .join('');
+  return `<h2>Settings</h2>
+    ${button('mute', muted ? '🔇 Sound off' : '🔊 Sound on', '', false, 'wide')}
+    <h3>Dev Options</h3>
+    <div class="row">
+      ${button('devCoins', '+1,000', 1000, false, 'ghost')}
+      ${button('devCoins', '+10,000', 10000, false, 'ghost')}
+    </div>
+    <div class="row">${weatherBtns}</div>
+    <ul class="list">
+      <li><span>Upgrades & Gear<small>Max all upgrades & unlock Shed</small></span>${button('devMaxUpgrades', 'Max all')}</li>
+      <li><span>Flowers<small>Unlock all 10 flower types</small></span>${button('devUnlockAll', 'Unlock')}</li>
+      <li><span>Watering Can<small>Refill to max capacity</small></span>${button('devRefillCan', 'Refill', '', false, 'ghost')}</li>
+      <li><span>Day Cycle<small>Skip to next day or end current day</small></span>${button('devEndDay', 'End day', '', false, 'ghost')}</li>
+    </ul>
+    ${button('burger', '← Back to menu', '', false, 'ghost wide')}`;
+}
+
+export function help(s: State): string {
+  const flowers = FLOWERS.map((f, i) => i < s.unlocked
+    ? `<li>${flowerIcon(i)}<span>${f.name}<small>Sells ${COIN}${f.sell} · grows ${f.grow}s · harvested ${s.harvested[i]}</small></span></li>`
+    : `<li class="locked"><span>Not discovered<small>Flower ${i + 1}</small></span></li>`).join('');
+  return `<h2>Help</h2>
+    <h3>Controls</h3>
+    <p><small>Move: joystick / WASD / arrows · Interact: button / E / Space · Drop held item: button / G</small></p>
+    <h3>Field Guide</h3><ul class="list">${flowers}</ul>
+    ${button('burger', '← Back to menu', '', false, 'ghost wide')}`;
+}
+
+export function achievements(s: State): string {
+  const awards = AWARDS.map((a) => `<li class="${s.awards.includes(a.id) ? '' : 'locked'}">
+    <span>${s.awards.includes(a.id) ? '🏆' : '⬜'} ${a.name}<small>${a.goal} · ${COIN}${a.reward}</small></span></li>`).join('');
+  return `<h2>Achievements</h2><ul class="list">${awards}</ul>
+    ${button('burger', '← Back to menu', '', false, 'ghost wide')}`;
 }
 
 export function orderList(s: State): string {

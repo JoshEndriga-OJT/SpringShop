@@ -1,5 +1,5 @@
 import './style.css';
-import { AWARDS, DAY_SECONDS, WEATHER, type DeviceType, type PriceLevel, type UpgradeId } from './game/data';
+import { AWARDS, DAY_SECONDS, UPGRADES, UPGRADE_IDS, WEATHER, type DeviceType, type PriceLevel, type UpgradeId, type Weather } from './game/data';
 import * as R from './game/rules';
 import { parseSave, refundFor, SAVE_KEY } from './game/save';
 import { newGame, type Device, type State } from './game/state';
@@ -17,7 +17,7 @@ const ctx = canvas.getContext('2d')!;
 const rng = Math.random;
 
 type Panel =
-  | { kind: 'house' | 'shed' | 'guide' | 'stall' | 'menu' }
+  | { kind: 'house' | 'shed' | 'guide' | 'stall' | 'menu' | 'settings' | 'help' | 'achievements' }
   | { kind: 'order'; id: number; remote: boolean };
 
 let state: State | null = null;
@@ -214,9 +214,14 @@ function render(): void {
       shed: () => V.shed(s),
       guide: () => V.guide(s),
       stall: () => V.stall(s),
-      menu: () => V.menu(isMuted()),
+      menu: () => V.menu(),
+      settings: () => V.settings(s, isMuted()),
+      help: () => V.help(s),
+      achievements: () => V.achievements(s),
     };
     html($('panel-body'), k.kind === 'order' ? V.order(s, k.id, k.remote) : views[k.kind]());
+    const closeBtn = panel.querySelector<HTMLButtonElement>(':scope > [data-act="close"]');
+    if (closeBtn) closeBtn.hidden = k.kind === 'menu';
   }
 }
 
@@ -451,6 +456,31 @@ const actions: Record<string, (s: State, arg: string) => void> = {
     startPlacing(s, Number(arg));
   },
   buyUp: (s, arg) => done(R.buyUpgrade(s, arg as UpgradeId), 'unlock', POOR),
+  devCoins: (s, arg) => { s.coins += Number(arg); done(true, 'coin'); toast(`+${Number(arg).toLocaleString('en-US')} coins`); },
+  devWeather: (s, arg) => {
+    s.weather = arg as Weather;
+    if (s.weather === 'rain' && s.phase === 'day') R.waterAll(s);
+    done(true, 'tap');
+    toast(`Weather set to ${WEATHER[s.weather].name}.`);
+  },
+  devMaxUpgrades: (s) => {
+    for (const id of UPGRADE_IDS) s.upgrades[id] = UPGRADES[id].prices.length;
+    s.shed = true;
+    done(true, 'unlock');
+    toast('All upgrades maxed & Shed unlocked.');
+  },
+  devUnlockAll: (s) => {
+    s.unlocked = 10;
+    done(true, 'unlock');
+    toast('All 10 flowers unlocked.');
+  },
+  devRefillCan: (s) => { s.water = R.canSize(s); done(true, 'water'); toast('Watering can refilled.'); },
+  devEndDay: (s) => {
+    panel.close();
+    R.endDay(s);
+    announce([{ type: 'dayEnd' }]);
+    save();
+  },
 };
 
 document.addEventListener('click', (event) => {
@@ -478,6 +508,7 @@ document.addEventListener('click', (event) => {
   else if (act === 'menu') { cancelPlacing(); panel.close(); inMenu = true; input.reset(); save(); }
   else if (act === 'mute') { toggleMute(); play('tap'); }
   else if (act === 'burger') return openPanel({ kind: 'menu' });
+  else if (act === 'settings' || act === 'help' || act === 'achievements') return openPanel({ kind: act });
   else if (act === 'showOrder') return openPanel({ kind: 'order', id: Number(arg), remote: true });
   else if (act === 'guide' || act === 'house' || act === 'shed') return openPanel({ kind: act });
   else if (act === 'houseTab') { houseTab = arg as V.HouseTab; play('tap'); $('panel-body').scrollTop = 0; }
