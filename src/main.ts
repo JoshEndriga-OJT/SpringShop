@@ -45,6 +45,7 @@ const scene: Scene = {
   slots: new Map(),
   ghost: null,
   digPreview: [],
+  digging: null,
   holdingCan: false,
 };
 
@@ -58,6 +59,7 @@ function resetScene(): void {
   placing = null;
   scene.ghost = null;
   scene.digPreview = [];
+  scene.digging = null;
   scene.holdingCan = false;
   autoOpened = null;
 }
@@ -155,8 +157,8 @@ function render(): void {
   const prompt = W.prompt(s, scene.target, digList.length > 0);
   const button = $<HTMLButtonElement>('interact');
   const heldDev = heldDevice();
-  html(button, heldDev ? 'Place' : prompt ? prompt.label : '…');
-  button.disabled = heldDev ? !placeTarget(s, heldDev).ok : !prompt?.enabled;
+  html(button, heldDev ? 'Place' : scene.digging ? 'Digging…' : prompt ? prompt.label : '…');
+  button.disabled = heldDev ? !placeTarget(s, heldDev).ok : !!scene.digging || !prompt?.enabled;
 
   const move = $<HTMLButtonElement>('move');
   move.hidden = !heldDev;
@@ -229,6 +231,7 @@ function announce(events: R.GameEvent[]): void {
       if (e.bought) play('coin');
     } else if (e.type === 'dayEnd') {
       cancelPlacing();
+      scene.digging = null;
       panel.close();
       input.reset();
       play('unlock');
@@ -256,6 +259,16 @@ function dropCurrentItem(): void {
   }
 }
 
+function startDigging(s: State): boolean {
+  const tiles = W.digTiles(s, scene.player, FACING[scene.facing]);
+  if (!tiles.length) return false;
+  const duration = R.shovelSpeed(s);
+  scene.digging = { tiles, elapsed: 0, duration };
+  busy = duration;
+  play('tap');
+  return true;
+}
+
 function interact(): void {
   const s = state;
   const t = scene.target;
@@ -270,14 +283,7 @@ function interact(): void {
     return render();
   }
   if (!t) {
-    if (s.held.kind === 'shovel') {
-      const tiles = W.digTiles(s, scene.player, FACING[scene.facing]);
-      if (tiles.length) {
-        done(R.digPlots(s, tiles), 'plant');
-        busy = R.shovelSpeed(s);
-      }
-    }
-    announce(R.claimAwards(s));
+    if (s.held.kind === 'shovel') startDigging(s);
     return render();
   }
   if (t.kind === 'house') return openPanel({ kind: 'house' });
@@ -309,11 +315,7 @@ function interact(): void {
         done(R.plant(s, t.key), 'plant', 'No seeds left.');
         busy = s.upgrades.clip ? 0.18 : 0.35;
       } else if (s.held.kind === 'shovel') {
-        const tiles = W.digTiles(s, scene.player, FACING[scene.facing]);
-        if (tiles.length) {
-          done(R.digPlots(s, tiles), 'plant');
-          busy = R.shovelSpeed(s);
-        }
+        startDigging(s);
       }
     } else {
       const e = R.tend(s, t.key);
@@ -533,6 +535,15 @@ function frame(now: number): void {
     if (playing()) {
       scene.time += dt;
       busy = Math.max(0, busy - dt);
+      if (scene.digging) {
+        scene.digging.elapsed += dt;
+        if (scene.digging.elapsed >= scene.digging.duration) {
+          const { tiles } = scene.digging;
+          scene.digging = null;
+          done(R.digPlots(s, tiles), 'plant');
+          announce(R.claimAwards(s));
+        }
+      }
       if (busy === 0 && (direction.x || direction.y)) {
         const rainSlow = s.weather === 'rain' && !s.upgrades.raincoat ? 0.68 : 1;
         const speed = 58 * (1 + 0.15 * s.upgrades.boots) * rainSlow * dt;
@@ -581,7 +592,7 @@ function frame(now: number): void {
     }
     const heldDev = heldDevice();
     scene.ghost = heldDev && s.phase === 'day' ? { type: heldDev.type, ...placeTarget(s, heldDev) } : null;
-    scene.digPreview = !heldDev && s.held.kind === 'shovel' && s.phase === 'day'
+    scene.digPreview = !heldDev && !scene.digging && s.held.kind === 'shovel' && s.phase === 'day'
       ? W.digTiles(s, scene.player, FACING[scene.facing])
       : [];
     scene.holdingCan = s.held.kind === 'can';

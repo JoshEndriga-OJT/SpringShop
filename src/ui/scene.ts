@@ -21,6 +21,8 @@ export interface Scene {
   ghost: { type: DeviceType; gx: number; gy: number; ok: boolean } | null;
   /** Tiles the shovel would dig right now. */
   digPreview: TilePos[];
+  /** Active digging animation before plots finish forming. */
+  digging: { tiles: TilePos[]; elapsed: number; duration: number } | null;
   holdingCan: boolean;
 }
 
@@ -364,6 +366,37 @@ function outline(ctx: Ctx, r: Rect, time: number): void {
   }
 }
 
+function drawDigging(ctx: Ctx, digging: NonNullable<Scene['digging']>, time: number): void {
+  const p = Math.min(1, Math.max(0, digging.elapsed / digging.duration));
+  const eased = p * (2 - p);
+  const size = Math.max(4, Math.round(4 + (TILE - 4) * eased));
+  const alpha = 0.2 + 0.8 * p;
+  for (const t of digging.tiles) {
+    const cx = t.gx * TILE + TILE / 2;
+    const cy = t.gy * TILE + TILE / 2;
+    const x = Math.round(cx - size / 2);
+    const y = Math.round(cy - size / 2);
+
+    ctx.globalAlpha = alpha;
+    box(ctx, '#3a2233', x, y, size, size);
+    if (size >= 6) box(ctx, '#c98b4f', x + 1, y + 1, size - 2, size - 2);
+    if (size >= 8) box(ctx, '#8d613f', x + 2, y + 2, size - 4, size - 4);
+    if (size >= 11) {
+      for (let i = 5; i < size - 3; i += 4) box(ctx, '#0003', x + 3, y + i, size - 6, 1);
+    }
+    ctx.globalAlpha = 1;
+
+    // Small flying dirt specks while digging.
+    const hop = Math.abs(Math.sin(time * 16 + t.gx + t.gy)) * 4;
+    box(ctx, '#8d613f', cx - 3 + ((t.gx * 3 + Math.floor(time * 10)) % 3), cy - 2 - hop, 2, 2);
+    box(ctx, '#c98b4f', cx + 2 - ((t.gy * 3 + Math.floor(time * 12)) % 3), cy - 1 - hop * 0.7, 2, 1);
+
+    // Progress bar along the bottom edge of the tile.
+    box(ctx, '#2a1b2e', t.gx * TILE + 1, t.gy * TILE + TILE - 2, TILE - 2, 2);
+    box(ctx, '#ffd95c', t.gx * TILE + 1, t.gy * TILE + TILE - 2, Math.round((TILE - 2) * p), 1);
+  }
+}
+
 export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | null): void {
   const { player, time } = scene;
   ground(ctx);
@@ -374,7 +407,9 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
   plots(ctx, s, time);
   groundDrops(ctx, s, time);
 
-  if (scene.digPreview.length) {
+  if (scene.digging) {
+    drawDigging(ctx, scene.digging, time);
+  } else if (scene.digPreview.length) {
     for (const t of scene.digPreview) {
       box(ctx, '#8dffab44', t.gx * TILE + 1, t.gy * TILE + 1, TILE - 2, TILE - 2);
       box(ctx, '#8dffab', t.gx * TILE, t.gy * TILE, TILE, 1);
