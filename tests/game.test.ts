@@ -52,6 +52,18 @@ describe('selling and days', () => {
     expect(R.fillOrder(s, 2)).toBe(74);
   });
 
+  it('fills orders from the stall first, then the crate', () => {
+    const s = open();
+    s.stall[0] = [2, 0];
+    s.crate[0] = [1, 0];
+    s.orders = [{ id: 1, items: [{ flower: 0, qty: 3 }] }];
+    expect(R.haveForOrder(s, 0)).toBe(3);
+    expect(R.canFill(s, s.orders[0])).toBe(true);
+    expect(R.fillOrder(s, 1)).toBe(101);
+    expect(R.count(s.stall[0])).toBe(0);
+    expect(R.count(s.crate[0])).toBe(0);
+  });
+
   it('sells from the stall', () => {
     const s = open();
     s.stall[0] = [1, 0];

@@ -180,13 +180,21 @@ export const streakMultiplier = (streak: number): number => Math.min(2, 1 + 0.1 
 export const orderPayout = (s: State, o: Order): number =>
   Math.round(o.items.reduce((n, i) => n + FLOWERS[i.flower].sell * i.qty, 0) * 1.35 * streakMultiplier(s.streak));
 
-export const canFill = (s: State, o: Order): boolean => o.items.every((i) => count(s.crate[i.flower]) >= i.qty);
+export const haveForOrder = (s: State, flower: number): number =>
+  count(s.crate[flower]) + count(s.stall[flower]);
+
+export const canFill = (s: State, o: Order): boolean =>
+  o.items.every((i) => haveForOrder(s, i.flower) >= i.qty);
 
 export function fillOrder(s: State, id: number): number {
   const order = s.orders.find((o) => o.id === id);
   if (s.phase !== 'day' || !order || !canFill(s, order)) return 0;
   const coins = orderPayout(s, order);
-  for (const item of order.items) for (let n = 0; n < item.qty; n++) take(s.crate[item.flower]);
+  for (const item of order.items) {
+    for (let n = 0; n < item.qty; n++) {
+      if (!take(s.stall[item.flower])) take(s.crate[item.flower]);
+    }
+  }
   s.orders = s.orders.filter((o) => o !== order);
   s.coins += coins;
   s.report.orders += coins;

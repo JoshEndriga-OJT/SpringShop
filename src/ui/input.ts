@@ -50,13 +50,23 @@ export function createInput(stick: HTMLElement, knob: HTMLElement, run: (c: Comm
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) stick.addEventListener(type, release);
 
   window.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     // The inventory key also has to work while the inventory popup is open.
-    if (e.code === 'KeyI' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (e.code === 'KeyI') {
       if (!e.repeat) run('bag');
       return;
     }
-    // Menus and dialogs keep the browser's normal keyboard behaviour.
-    if (!playing() || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (!playing()) {
+      if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ArrowLeft' || e.code === 'KeyA') run('up');
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS' || e.code === 'ArrowRight' || e.code === 'KeyD') run('down');
+      else if (e.code === 'KeyQ') { if (!e.repeat) run('prevSeed'); }
+      else if (e.code === 'KeyR') { if (!e.repeat) run('nextSeed'); }
+      else if (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter') { if (!e.repeat) run('interact'); }
+      else if (e.code === 'Escape') { if (!e.repeat) run('back'); }
+      else return;
+      e.preventDefault();
+      return;
+    }
     if (KEYS[e.code]) held.add(e.code);
     else if (e.code === 'KeyE' || e.code === 'Space' || e.code === 'Enter') {
       if (!e.repeat) run('interact');

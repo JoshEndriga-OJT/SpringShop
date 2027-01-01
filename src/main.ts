@@ -31,7 +31,7 @@ let busy = 0;
 let houseTab: V.HouseTab = 'seeds';
 /** Equipment in hand, and where to put it back if the player cancels. */
 let placing: { id: number; from: Device['at'] } | null = null;
-let houseOpened = false;
+let autoOpened: 'house' | 'stall' | null = null;
 
 const scene: Scene = {
   player: { ...W.SPAWN },
@@ -56,7 +56,7 @@ function resetScene(): void {
   placing = null;
   scene.ghost = null;
   scene.plotMarks = [];
-  houseOpened = false;
+  autoOpened = null;
 }
 
 /** Replaces markup only when it changes, so taps and focus aren't lost. */
@@ -232,6 +232,7 @@ function openPanel(next: Panel): void {
   if (dayDialog.open) dayDialog.close();
   if (!panel.open) panel.showModal();
   render();
+  focusMove(0);
 }
 
 function announce(events: R.GameEvent[]): void {
@@ -306,13 +307,24 @@ function cycleSeed(step: number): void {
   render();
 }
 
-/** Lets a controller move through menu and dialog buttons. */
+const HOUSE_TABS: readonly V.HouseTab[] = ['seeds', 'equipment', 'upgrades'];
+
+function cycleHouseTab(step: number): void {
+  houseTab = HOUSE_TABS[(HOUSE_TABS.indexOf(houseTab) + step + HOUSE_TABS.length) % HOUSE_TABS.length];
+  play('tap');
+  $('panel-body').scrollTop = 0;
+  render();
+  focusMove(0);
+}
+
+/** Lets keyboard and controllers move through menu and dialog buttons. */
 function focusMove(step: number): void {
   const root = panel.open ? panel : dayDialog.open ? dayDialog : $('menu');
   const list = [...root.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')].filter((b) => !b.hidden);
   if (!list.length) return;
   const at = list.indexOf(document.activeElement as HTMLButtonElement);
-  list[at < 0 ? 0 : (at + step + list.length) % list.length].focus();
+  if (step === 0) list[at >= 0 ? at : 0].focus();
+  else list[at < 0 ? 0 : (at + step + list.length) % list.length].focus();
 }
 
 function command(c: Command): void {
@@ -327,6 +339,8 @@ function command(c: Command): void {
     else if (c === 'nextSeed') cycleSeed(1);
   } else if (c === 'up') focusMove(-1);
   else if (c === 'down') focusMove(1);
+  else if (c === 'prevSeed' && panel.open && openKind?.kind === 'house') cycleHouseTab(-1);
+  else if (c === 'nextSeed' && panel.open && openKind?.kind === 'house') cycleHouseTab(1);
   else if (c === 'back') panel.close();
   else if (c === 'interact') {
     const el = document.activeElement;
@@ -506,10 +520,11 @@ function frame(now: number): void {
     }
     seat(s);
     scene.target = s.phase === 'day' ? W.nearest(scene.player, FACING[scene.facing], W.spots(s, scene.slots)) : null;
-    if (scene.target?.kind !== 'house') houseOpened = false;
-    else if (playing() && !placing && !houseOpened) {
-      houseOpened = true;
-      openPanel({ kind: 'house' });
+    const near = scene.target?.kind === 'house' || scene.target?.kind === 'stall' ? scene.target.kind : null;
+    if (near !== autoOpened) autoOpened = null;
+    if (near && playing() && !placing && autoOpened !== near) {
+      autoOpened = near;
+      openPanel({ kind: near });
     }
     const held = heldDevice();
     scene.ghost = held && s.phase === 'day' ? { type: held.type, ...placeTarget(s, held) } : null;

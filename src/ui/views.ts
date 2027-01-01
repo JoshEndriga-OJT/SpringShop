@@ -71,8 +71,9 @@ export function orderList(s: State): string {
   if (!s.orders.length) return '';
   const rows = s.orders.map((o) => {
     const items = o.items.map((i) => {
-      const have = R.count(s.crate[i.flower]);
-      return `<span class="${have >= i.qty ? 'ok' : ''}">${flowerIcon(i.flower)}${Math.min(have, i.qty)}/${i.qty}</span>`;
+      const have = R.haveForOrder(s, i.flower);
+      const done = have >= i.qty;
+      return `<span class="${done ? 'ok' : ''}">${flowerIcon(i.flower)}${done ? '✓' : `${have}/${i.qty}`}</span>`;
     }).join('');
     return `<button class="ticket ${R.canFill(s, o) ? 'ready' : ''}" data-act="showOrder" data-arg="${o.id}">${items}<b class="coin">${COIN}${R.orderPayout(s, o)}</b></button>`;
   }).join('');
@@ -83,8 +84,12 @@ export function orderList(s: State): string {
 export function order(s: State, id: number, remote: boolean): string {
   const o = s.orders.find((x) => x.id === id);
   if (!o) return '<p>This customer has left.</p>';
-  const items = o.items.map((i) =>
-    `<li>${flowerIcon(i.flower)}<span>${FLOWERS[i.flower].name}</span><b class="${R.count(s.crate[i.flower]) >= i.qty ? 'ok' : 'warn'}">${R.count(s.crate[i.flower])}/${i.qty}</b></li>`).join('');
+  const items = o.items.map((i) => {
+    const have = R.haveForOrder(s, i.flower);
+    const missing = Math.max(0, i.qty - have);
+    const status = missing === 0 ? '✓' : `${have}/${i.qty} (${missing} missing)`;
+    return `<li>${flowerIcon(i.flower)}<span>${FLOWERS[i.flower].name}</span><b class="${missing === 0 ? 'ok' : 'warn'}">${status}</b></li>`;
+  }).join('');
   const streak = s.streak ? `<p>×${R.streakMultiplier(s.streak).toFixed(1)} streak · ${Math.ceil(s.streakLeft)}s left</p>` : '';
   return `<h2>Special order</h2><ul class="list">${items}</ul>${streak}
     ${remote
