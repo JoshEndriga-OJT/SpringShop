@@ -31,6 +31,8 @@ let houseTab: V.HouseTab = 'seeds';
 let placing: { id: number; from: Device['at'] } | null = null;
 let autoOpened: 'house' | 'stall' | 'shed' | null = null;
 let zoom = 1;
+let dayTransition: { night: boolean; elapsed: number; duration: number } | null = null;
+let bannerTimer = 0;
 
 const clampZoom = (z: number): number => Math.min(3, Math.max(1, Math.round(z * 100) / 100));
 
@@ -46,6 +48,7 @@ const scene: Scene = {
   ghost: null,
   digPreview: [],
   digging: null,
+  transitionTint: null,
   holdingCan: false,
 };
 
@@ -60,8 +63,28 @@ function resetScene(): void {
   scene.ghost = null;
   scene.digPreview = [];
   scene.digging = null;
+  scene.transitionTint = null;
   scene.holdingCan = false;
   autoOpened = null;
+  dayTransition = null;
+  $('day-banner').classList.remove('show');
+}
+
+function showDayBanner(day: number): void {
+  const el = $('day-banner');
+  el.textContent = `Day ${day}`;
+  el.classList.add('show');
+  window.clearTimeout(bannerTimer);
+  bannerTimer = window.setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+function startDayTransition(s: State, night: boolean): void {
+  // Position gardener at the house door so they walk out at the start of every day.
+  scene.player = { x: W.HOUSE.x + W.HOUSE.w / 2, y: W.HOUSE.y + W.HOUSE.h + 2 };
+  scene.facing = 'down';
+  autoOpened = 'house'; // Don't immediately pop open the House modal while walking out.
+  dayTransition = { night, elapsed: 0, duration: night ? 2.1 : 1.0 };
+  showDayBanner(s.day);
 }
 
 /** Replaces markup only when it changes, so taps and focus aren't lost. */
@@ -122,7 +145,7 @@ function load(): void {
   }
 }
 
-const playing = (): boolean => !!state && !inMenu && !panel.open && !dayDialog.open && state.phase === 'day';
+const playing = (): boolean => !!state && !inMenu && !panel.open && !dayDialog.open && state.phase === 'day' && !dayTransition;
 
 const FACING = { down: { x: 0, y: 1 }, up: { x: 0, y: -1 }, left: { x: -1, y: 0 }, right: { x: 1, y: 0 } };
 
@@ -256,6 +279,10 @@ function dropCurrentItem(): void {
   const s = state;
   if (!s || !playing() || placing || s.held.kind === 'hands') return;
   const spot = W.frontTile(scene.player, FACING[scene.facing]);
+  if (!W.canDropAt(s, spot.gx, spot.gy)) {
+    toast("Can't drop on a plot, water, or structure.");
+    return;
+  }
   if (R.dropHeldItem(s, spot.gx, spot.gy)) {
     done(true, 'tap');
     toast('Dropped item.');
@@ -378,8 +405,23 @@ const actions: Record<string, (s: State, arg: string) => void> = {
   price: (s, arg) => { s.price = arg as PriceLevel; done(true, 'tap'); },
   fill: (s, arg) => { done(R.fillOrder(s, Number(arg)), 'coin'); panel.close(); },
   skip: (s, arg) => { done(R.skipOrder(s, Number(arg)), 'tap'); panel.close(); },
-  open: (s) => { done(R.openShop(s), 'unlock'); (document.activeElement as HTMLElement | null)?.blur(); },
-  sleep: (s) => done(R.sleep(s, rng), 'tap'),
+  open: (s) => {
+    if (R.openShop(s)) {
+      play('unlock');
+      save();
+      (document.activeElement as HTMLElement | null)?.blur();
+      startDayTransition(s, false);
+    }
+  },
+  sleep: (s) => {
+    if (R.sleep(s, rng)) {
+      R.openShop(s);
+      play('unlock');
+      save();
+      (document.activeElement as HTMLElement | null)?.blur();
+      startDayTransition(s, true);
+    }
+  },
   buySeed: (s, arg) => {
     const wasHolding = s.held.kind !== 'hands';
     const ok = R.buySeed(s, Number(arg));
@@ -536,7 +578,36 @@ function frame(now: number): void {
   const s = state;
   if (s && !inMenu) {
     scene.moving = false;
-    if (playing()) {
+    if (dayTransition) {
+      scene.time += dt;
+      dayTransition.elapsed += dt;
+      const t = dayTransition.elapsed;
+      const nightDur = dayTransition.night ? 1.1 : 0;
+      if (t < nightDur) {
+        // Quick night -> sunrise -> clear morning fade.
+        const p = t / nightDur;
+        if (p < 0.5) {
+          const k = p * 2;
+          scene.transitionTint = [20 + 220 * k, 16 + 110 * k, 70 - 20 * k, 0.72 - 0.32 * k];
+        } else {
+          const k = (p - 0.5) * 2;
+          scene.transitionTint = [240, 126 + 90 * k, 50 + 80 * k, 0.4 * (1 - k)];
+        }
+      } else {
+        scene.transitionTint = null;
+        const walkStartY = W.HOUSE.y + W.HOUSE.h + 2;
+        const walkEndY = walkStartY + 26;
+        const wp = Math.min(1, (t - nightDur) / 1.0);
+        scene.player = { x: W.HOUSE.x + W.HOUSE.w / 2, y: walkStartY + (walkEndY - walkStartY) * wp };
+        scene.facing = 'down';
+        scene.moving = wp < 1;
+      }
+      if (t >= dayTransition.duration) {
+        dayTransition = null;
+        scene.transitionTint = null;
+        scene.moving = false;
+      }
+    } else if (playing()) {
       scene.time += dt;
       busy = Math.max(0, busy - dt);
       if (scene.digging) {

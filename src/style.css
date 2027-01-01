@@ -79,6 +79,8 @@ dialog::backdrop { background: #000a; }
 .locked { opacity: .5; }
 #toast { position: fixed; top: 60px; left: 50%; transform: translateX(-50%); background: #fff8ec; color: #2a1b2e; border-radius: 4px; padding: 8px 14px; font-weight: 700; z-index: 9; width: max-content; max-width: 90vw; opacity: 0; pointer-events: none; transition: opacity .2s; }
 #toast.show { opacity: 1; }
+#day-banner { position: absolute; top: 32%; left: 50%; transform: translate(-50%, -50%); padding: 8px 22px; background: #2a1b3dee; border: 4px solid #fff8ec; box-shadow: 0 0 0 4px #8b76b8, 0 6px 0 #0008; color: #ffd95c; font-size: 32px; font-weight: 700; text-shadow: 3px 3px 0 #c9405a; pointer-events: none; opacity: 0; transition: opacity .35s ease; z-index: 5; }
+#day-banner.show { opacity: 1; }
 /* Popups scroll their contents; the Close button and day actions stay in view. */
 #panel[open] { display: flex; flex-direction: column; overflow: hidden; }
 #panel-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }

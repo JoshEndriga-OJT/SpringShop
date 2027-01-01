@@ -23,6 +23,8 @@ export interface Scene {
   digPreview: TilePos[];
   /** Active digging animation before plots finish forming. */
   digging: { tiles: TilePos[]; elapsed: number; duration: number } | null;
+  /** Optional sky overlay during the night-to-day transition. */
+  transitionTint: [number, number, number, number] | null;
   holdingCan: boolean;
 }
 
@@ -484,5 +486,9 @@ export function drawScene(ctx: Ctx, s: State, scene: Scene, highlight: Rect | nu
     for (let i = 0; i < 90; i++) {
       box(ctx, '#bfe4ff99', (i * 47 + time * 20) % WORLD.w, (i * 89 + time * 160) % WORLD.h, 1, 4);
     }
+  }
+  if (scene.transitionTint && scene.transitionTint[3] > 0) {
+    const [tr, tg, tb, ta] = scene.transitionTint;
+    box(ctx, `rgba(${tr | 0}, ${tg | 0}, ${tb | 0}, ${ta})`, -200, -200, WORLD.w + 400, WORLD.h + 400);
   }
 }

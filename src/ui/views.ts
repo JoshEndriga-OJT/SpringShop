@@ -102,7 +102,7 @@ function seedsTab(s: State): string {
 
 function upgradesTab(s: State): string {
   const group = (title: string, extra = '') =>
-    `<h3>${title}</h3><ul class="list">${extra}${UPGRADE_IDS.filter((id) => UPGRADES[id].group === title).map((id) => {
+    `<h3>${title}</h3><ul class="list">${extra}${UPGRADE_IDS.filter((id) => UPGRADES[id].group === title && id !== 'sprinkler').map((id) => {
       const u = UPGRADES[id];
       const level = u.prices.length > 1 ? ` · Lv ${s.upgrades[id]}/${u.prices.length}` : '';
       return row(u.name, u.info + level, priced(s, R.nextUpgradePrice(s, id), 'buyUp', id));
@@ -177,14 +177,13 @@ export function morning(s: State): string {
       }).join('')}</div>`
     : '';
   return `<h2>Day ${s.day}</h2>${weatherBlock}
-    <p class="popular">${flowerIcon(s.popular)} <b>${FLOWERS[s.popular].name}</b> is popular today: it sells for 25% more.</p>
     <div class="footer">${button('open', 'Open the shop', '', false, 'wide')}${button('menu', 'Main menu', '', false, 'ghost wide')}</div>`;
 }
 
 export function evening(s: State): string {
   const r = s.report;
   const line = (label: string, value: string) => `<li><span>${label}</span>${value}</li>`;
-  return `<h2>Day ${s.day} closed</h2><ul class="list">
+  return `<h2>Day ${s.day} ended</h2><ul class="list">
     ${line('Stall sales', coin(r.sales))}${line('Special orders', coin(r.orders))}${line('Quick sales', coin(r.quick))}
     ${line('Flowers sold / picked', `<b>${r.sold} / ${r.picked}</b>`)}${line('Wilted', `<b>${r.wilted}</b>`)}
     ${line('Stall fee', `<b class="warn">−${r.fee}</b>`)}${line('Coins now', coin(s.coins))}</ul>

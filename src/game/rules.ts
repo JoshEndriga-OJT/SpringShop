@@ -175,8 +175,7 @@ export const stallFee = (s: State): number =>
 const saleBonus = (s: State): number => 1 + 0.05 * (s.upgrades.ribbon + s.upgrades.pots);
 
 export function salePrice(s: State, flower: number): number {
-  const popular = flower === s.popular ? 1.25 : 1;
-  return Math.round(FLOWERS[flower].sell * PRICES[s.price].mult * popular * saleBonus(s));
+  return Math.round(FLOWERS[flower].sell * PRICES[s.price].mult * saleBonus(s));
 }
 
 function take(stock: Stock): boolean {
@@ -409,10 +408,10 @@ export function sleep(s: State, rng: Rng): boolean {
 }
 
 function customer(s: State, rng: Rng): GameEvent | null {
-  const offered = s.stall.flatMap((stock, i) => (count(stock) > 0 ? (i === s.popular ? [i, i, i] : [i]) : []));
+  const offered = s.stall.flatMap((stock, i) => (count(stock) > 0 ? [i] : []));
   if (offered.length === 0) return null;
   const flower = offered[Math.floor(rng() * offered.length)];
-  const chance = PRICES[s.price].chance + (flower === s.popular ? 0.15 : 0);
+  const chance = PRICES[s.price].chance;
   if (rng() >= chance) return { type: 'customer', flower, coins: 0, bought: false };
   const coins = salePrice(s, flower);
   take(s.stall[flower]);

@@ -72,6 +72,14 @@ export function canDigTile(s: State, gx: number, gy: number): boolean {
   return !blockedRects(s).some((t) => overlap(r, t));
 }
 
+/** Whether a held/pickable item can be dropped on this tile (never on plots, water, or structures). */
+export function canDropAt(s: State, gx: number, gy: number): boolean {
+  if (gx < 1 || gx >= GRID_W - 1 || gy < 4 || gy >= 16) return false;
+  if (Object.hasOwn(s.plots, plotKey(gx, gy))) return false;
+  const r = tileRect(gx, gy);
+  return !blockedRects(s).some((t) => overlap(r, t));
+}
+
 export function digTiles(s: State, p: Point, facing: Point): TilePos[] {
   const origin = frontTile(p, facing);
   const lv = s.upgrades.shovel;
